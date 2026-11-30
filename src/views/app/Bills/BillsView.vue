@@ -264,6 +264,7 @@ async function loadResumes(): Promise<void> {
   resumeError.value = '';
   try {
     const data = await api.resumes({
+      base: 'vencimento',
       inicio: filter.value.date_ranger?.start_date || moment().startOf('month').format('YYYY-MM-DD'),
       fim: filter.value.date_ranger?.end_date || moment().endOf('month').format('YYYY-MM-DD'),
       usuario: filter.value.filter?.id_usuario || user.user?.id || 0
@@ -647,7 +648,7 @@ const applyFilter = (filterSelected: FilterBill) => {
       end_date: moment().endOf('month').format('YYYY-MM-DD')
     };
   } else if (filterSelected.period.value === 2) {
-    addChip(filterSelected.period.label, filterSelected, 'period', { label: 'Mês Anterior', value: 2 });
+    addChip(filterSelected.period.label, filterSelected, 'period', { label: 'Próximo mês', value: 2 });
     currentFilters.date_ranger = {
       start_date: moment().add(1, 'month').startOf('month').format('YYYY-MM-DD'),
       end_date: moment().add(1, 'month').endOf('month').format('YYYY-MM-DD')
@@ -909,8 +910,8 @@ loadAllData();
     </div>
 
     <div class="resume-scope">
-      <strong>Totais gerais do período</strong>
-      <small>Pagamentos pela data de pagamento e pendências pelo vencimento. Os filtros de busca, categoria, tipo e situação afetam somente a lista.</small>
+      <strong>Totais por vencimento do período</strong>
+      <small>Receitas e despesas pelo vencimento, incluindo contas já pagas. Compras no cartão entram somente pelas faturas. Os filtros de busca, categoria, tipo e situação afetam somente a lista.</small>
     </div>
     <Message v-if="resumeError" severity="error" :closable="false">{{ resumeError }} <Button label="Tentar novamente" size="small" text @click="loadResumes" /></Message>
     <div v-else-if="loadingResumes" class="bill-loading orbit-panel" aria-live="polite">Carregando totais...</div>

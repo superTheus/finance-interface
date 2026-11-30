@@ -178,7 +178,7 @@ async function loadChartPeriod(): Promise<void> {
   chartLoading.value = true;
   chartError.value = '';
   try {
-    const rows = await api.resumesPeriod({ inicio: chartStart.value, fim: chartEnd.value });
+    const rows = await api.resumesPeriod({ inicio: chartStart.value, fim: chartEnd.value, base: 'vencimento' });
     if (requestId === chartRequestId) chartRows.value = rows;
   } catch (error) {
     if (requestId === chartRequestId) {
@@ -452,11 +452,13 @@ async function loadResumes() {
     resumeError.value = '';
     const [resumos, resumoAnual, resumoCategorias] = await Promise.all([
       api.resumes({
+        base: 'vencimento',
         fim,
         inicio,
         usuario: user.user?.id || 0,
       }),
       api.resumesYear({
+        base: 'vencimento',
         ano: moment().year(),
         usuario: user.user?.id || 0,
       }),
@@ -566,7 +568,7 @@ loadBankAccounts();
             <div>
               <p>Resultado do período</p>
               <h3>{{ utils.formatCurrency(resumeBills.saldo) }}</h3>
-              <small>Pagos por pagamento; pendentes por vencimento.</small>
+              <small>Totais pelo vencimento, incluindo contas já pagas.</small>
             </div>
           </div>
         </template>

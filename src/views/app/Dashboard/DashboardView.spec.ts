@@ -62,6 +62,9 @@ describe('dashboard period consistency', () => {
       .mockReturnValueOnce(new Promise<ResumeBills>((resolve) => { resolveCurrent = resolve; }));
     mountDashboard();
     await flushPromises();
+    expect(mocks.resumes).toHaveBeenCalledWith(expect.objectContaining({ base: 'vencimento' }));
+    expect(mocks.resumesYear).toHaveBeenCalledWith(expect.objectContaining({ base: 'vencimento' }));
+    expect(mocks.resumesPeriod).toHaveBeenCalledWith(expect.objectContaining({ base: 'vencimento' }));
     const selectedMonth = moment().month() === 11 ? 1 : 12;
     wrapper.findComponent(Select).vm.$emit('update:modelValue', selectedMonth);
     await flushPromises();

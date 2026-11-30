@@ -148,6 +148,7 @@ export class Api {
   }
 
   resumes(data: {
+    base?: 'caixa' | 'vencimento',
     inicio: string,
     fim: string,
     usuario: number
@@ -164,6 +165,7 @@ export class Api {
   }
 
   resumesYear(data: {
+    base?: 'caixa' | 'vencimento',
     ano: number,
     usuario: number
   }): Promise<ResumeBillsYearly[]> {
@@ -178,7 +180,7 @@ export class Api {
     })
   }
 
-  async resumesPeriod(data: { inicio: string, fim: string }): Promise<PeriodMonthlyTotal[]> {
+  async resumesPeriod(data: { inicio: string, fim: string, base?: 'caixa' | 'vencimento' }): Promise<PeriodMonthlyTotal[]> {
     try {
       const response = await this.instance.post('/private/resumos/periodo', data);
       return response.data as PeriodMonthlyTotal[];

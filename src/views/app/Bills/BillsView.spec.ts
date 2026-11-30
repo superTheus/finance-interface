@@ -264,3 +264,29 @@ describe('financial account reliability', () => {
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'O saldo restante já foi pago.' }));
   });
 });
+
+
+describe('due-date period totals', () => {
+  it('uses the same December dates for the list and totals and requests due-date accounting', async () => {
+    await mountBills();
+    const current = mocks.resumes.mock.calls.at(-1)![0];
+    expect(current.base).toBe('vencimento');
+    const filters = wrapper.findComponent({ name: 'ModalFilters' });
+    const selected = filters.props('filterSelected');
+    filters.vm.$emit('apply-filters', { ...selected, period: { label: 'Próximo mês', value: 2 } });
+    await flushPromises();
+    const nextStart = moment().add(1, 'month').startOf('month').format('YYYY-MM-DD');
+    const nextEnd = moment().add(1, 'month').endOf('month').format('YYYY-MM-DD');
+    expect(mocks.resumes).toHaveBeenLastCalledWith(expect.objectContaining({ inicio: nextStart, fim: nextEnd, base: 'vencimento' }));
+    expect(mocks.findBills.mock.calls.at(-1)![0].filter.vencimento.BETWEEN).toEqual([nextStart, nextEnd]);
+    const december = { ...selected, period: { label: 'Personalizado', value: 3 },
+      radioTypeFilterPeriod: 'date', datePeriod: [new Date(2026, 11, 1), new Date(2026, 11, 31)] };
+    filters.vm.$emit('apply-filters', december);
+    await flushPromises();
+    expect(mocks.resumes).toHaveBeenLastCalledWith(expect.objectContaining({
+      inicio: '2026-12-01', fim: '2026-12-31', base: 'vencimento',
+    }));
+    expect(mocks.findBills.mock.calls.at(-1)![0].filter.vencimento.BETWEEN).toEqual(['2026-12-01', '2026-12-31']);
+    expect(wrapper.text()).toContain('Totais por vencimento do período');
+  });
+});
