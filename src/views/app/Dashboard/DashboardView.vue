@@ -14,6 +14,8 @@ const api = new Api();
 const utils = new Utils();
 const bills = ref<Bills[]>([]);
 const loading = ref(true);
+const resumeError = ref('');
+let resumeRequestId = 0;
 const filterResumeReiod = ref({ label: 'Mes atual', value: 1 });
 const bankAccountsSelected = ref<BankAccounts>();
 const bankAccounts = ref<BankAccounts[]>([]);
@@ -155,13 +157,13 @@ const chartData = computed(() => {
     labels,
     datasets: [
       {
-        label: 'A receber',
+        label: 'Receitas do período',
         backgroundColor: '#00D4C8',
         borderColor: '#00D4C8',
         data: dataReceber,
       },
       {
-        label: 'A pagar',
+        label: 'Despesas do período',
         backgroundColor: '#FF5470',
         borderColor: '#FF5470',
         data: dataPagar,
@@ -282,7 +284,7 @@ const summarySections = computed(() => ([
     tone: balanceTone.value,
     items: [
       {
-        label: 'Saldo previsto',
+        label: 'Resultado do período',
         value: utils.formatCurrency(resumeBills.value.saldo),
         meta: 'Receitas menos despesas',
       },
@@ -304,7 +306,7 @@ const balanceChartData = computed(() => ({
   labels: monthLabels.value,
   datasets: [
     {
-      label: 'Saldo mensal',
+      label: 'Resultado mensal',
       data: monthLabels.value.map((label) => yearlyResumeMap.value.get(normalizeMonthKey(label))?.saldo ?? 0),
       borderColor: '#6C5CE7',
       backgroundColor: 'rgba(108, 92, 231, 0.18)',
@@ -437,17 +439,21 @@ const filterResume = ref<BillsRequest>({
 function loadBills() {
   api.findBills(filter.value).then((data) => {
     bills.value = data.data;
-    loading.value = false;
   });
 }
 
 async function loadResumes() {
+  const requestId = ++resumeRequestId;
+  const inicio = filterResume.value.date_ranger?.start_date || moment().startOf('month').format('YYYY-MM-DD');
+  const fim = filterResume.value.date_ranger?.end_date || moment().endOf('month').format('YYYY-MM-DD');
+  const modo = categoryMode.value;
   try {
     loading.value = true;
+    resumeError.value = '';
     const [resumos, resumoAnual, resumoCategorias] = await Promise.all([
       api.resumes({
-        fim: filterResume.value.date_ranger?.end_date || moment().endOf('month').format('YYYY-MM-DD'),
-        inicio: filterResume.value.date_ranger?.start_date || moment().startOf('month').format('YYYY-MM-DD'),
+        fim,
+        inicio,
         usuario: user.user?.id || 0,
       }),
       api.resumesYear({
@@ -455,19 +461,20 @@ async function loadResumes() {
         usuario: user.user?.id || 0,
       }),
       api.categorySummary({
-        inicio: filterResume.value.date_ranger?.start_date || moment().startOf('month').format('YYYY-MM-DD'),
-        fim: filterResume.value.date_ranger?.end_date || moment().endOf('month').format('YYYY-MM-DD'),
-        modo: categoryMode.value,
+        inicio,
+        fim,
+        modo,
       }),
     ]);
 
-    resumeBills.value = resumos || emptyResume();
+    if (requestId !== resumeRequestId) return;
+    resumeBills.value = resumos;
     resumeBillsYearly.value = resumoAnual || [];
     categorySummary.value = resumoCategorias;
-  } catch (error) {
-    console.error('Error loading resumes:', error);
+  } catch {
+    if (requestId === resumeRequestId) resumeError.value = 'Não foi possível carregar os indicadores deste período.';
   } finally {
-    loading.value = false;
+    if (requestId === resumeRequestId) loading.value = false;
   }
 }
 
@@ -550,13 +557,16 @@ loadBankAccounts();
       />
     </div>
 
-    <div class="dashboard-summary">
+    <Message v-if="resumeError" severity="error" :closable="false">{{ resumeError }} <Button label="Tentar novamente" size="small" text @click="loadResumes" /></Message>
+    <OrbitLoader v-else-if="loading" compact label="Calculando indicadores..." />
+    <div v-else class="dashboard-summary">
       <Card :class="['balance-card', balanceTone]">
         <template #content>
           <div class="balance-content">
             <div>
-              <p>Saldo previsto</p>
+              <p>Resultado do período</p>
               <h3>{{ utils.formatCurrency(resumeBills.saldo) }}</h3>
+              <small>Pagos por pagamento; pendentes por vencimento.</small>
             </div>
           </div>
         </template>
@@ -634,7 +644,7 @@ loadBankAccounts();
         </template>
       </Dialog>
 
-      <Card class="span-12 summary-card">
+      <Card v-if="!loading && !resumeError" class="span-12 summary-card">
         <template #title><h3>Resumo do periodo</h3></template>
         <template #content>
           <div class="summary-sections">
@@ -658,14 +668,14 @@ loadBankAccounts();
         </template>
       </Card>
 
-      <Card class="span-7 chart-card">
-        <template #title><h3>Saldo mensal</h3></template>
+      <Card v-if="!loading && !resumeError" class="span-7 chart-card">
+        <template #title><h3>Resultado mensal</h3></template>
         <template #content>
           <div class="mini-chart"><Chart type="line" :data="balanceChartData" :options="chartOptions" /></div>
         </template>
       </Card>
 
-      <Card class="span-5 chart-card">
+      <Card v-if="!loading && !resumeError" class="span-5 chart-card">
         <template #title>
           <div class="card-title-row">
             <h3>Pago x pendente</h3>
@@ -684,12 +694,12 @@ loadBankAccounts();
         </template>
       </Card>
 
-      <Card class="span-12 category-card">
+      <Card v-if="!loading && !resumeError" class="span-12 category-card">
         <template #title>
           <div class="card-title-row">
             <div>
-              <h3>Gastos por categoria</h3>
-              <small>{{ categoryMode === 'realizado' ? 'Despesas pagas pela data de pagamento' : 'Despesas pendentes pela data de vencimento' }}</small>
+              <h3>Consumo por categoria</h3>
+              <small>{{ categoryMode === 'realizado' ? 'Compras no cartão pela data da compra; demais despesas pela data de pagamento.' : 'Compras futuras no cartão pela data da compra; demais pendências pelo vencimento.' }}</small>
             </div>
             <SelectButton v-model="categoryMode" :options="categoryModeOptions" optionLabel="label"
               optionValue="value" :allowEmpty="false" class="chart-type-switch" />
@@ -720,7 +730,7 @@ loadBankAccounts();
               </div>
             </div>
           </div>
-          <div v-else class="empty-state">Nenhuma despesa {{ categoryMode === 'realizado' ? 'paga' : 'pendente' }} no período.</div>
+          <div v-else class="empty-state">Nenhum consumo {{ categoryMode === 'realizado' ? 'realizado' : 'previsto' }} no período.</div>
         </template>
       </Card>
     </div>

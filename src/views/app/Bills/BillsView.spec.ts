@@ -13,7 +13,7 @@ import BillsView from './BillsView.vue';
 
 const mocks = vi.hoisted(() => ({
   findBills: vi.fn(), resumes: vi.fn(), payments: vi.fn(), findBankAccounts: vi.fn(),
-  findCategories: vi.fn(), listCreditCards: vi.fn(), updateBills: vi.fn(), toast: vi.fn(),
+  findCategories: vi.fn(), listCreditCards: vi.fn(), updateBills: vi.fn(), createBills: vi.fn(), toast: vi.fn(), confirm: vi.fn(),
 }));
 vi.mock('@/services/api', () => ({ Api: class {
   findBills = mocks.findBills;
@@ -23,10 +23,11 @@ vi.mock('@/services/api', () => ({ Api: class {
   findCategories = mocks.findCategories;
   listCreditCards = mocks.listCreditCards;
   updateBills = mocks.updateBills;
+  createBills = mocks.createBills;
 } }));
 vi.mock('@/stores/user', () => ({ useUserStore: () => ({ user: { id: 1 } }) }));
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: mocks.toast }) }));
-vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }));
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: mocks.confirm }) }));
 
 let wrapper: VueWrapper;
 let invoice: Bills;
@@ -45,6 +46,7 @@ beforeEach(() => {
   mocks.findCategories.mockResolvedValue({ data: [] });
   mocks.listCreditCards.mockResolvedValue([{ id: 3, nome: 'Principal', limite_parcelas: 12 }]);
   mocks.updateBills.mockResolvedValue(invoice);
+  mocks.createBills.mockResolvedValue(invoice);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
@@ -56,12 +58,16 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function openInvoice() {
+async function mountBills() {
   wrapper = mount(BillsView, {
     attachTo: document.body,
     global: { plugins: [definePrimeVue], stubs: { ModalFilters: true, ValuesTotals: true, teleport: true } },
   });
   await flushPromises();
+}
+
+async function openInvoice() {
+  await mountBills();
   const menu = wrapper.findComponent(SplitButton).props('model') as MenuItem[];
   expect(menu.some((item) => item.label === 'Excluir')).toBe(false);
   const edit = menu.find((item) => item.label === 'Editar');
@@ -119,5 +125,142 @@ describe('editing a credit card invoice account', () => {
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ detail: 'Vencimento inválido' }));
     expect(dialog.props('visible')).toBe(true);
     expect((dialog.find('#titulo').element as HTMLInputElement).value).toBe('Fatura paga revisada');
+  });
+});
+
+async function openCreate() {
+  await mountBills();
+  await wrapper.findAll('button').find((button) => button.text() === 'Nova conta')!.trigger('click');
+  await flushPromises();
+  return wrapper.findAllComponents(Dialog).find((dialog) => dialog.props('header') === 'Adicionar conta')!;
+}
+
+async function fillAccount(dialog: ReturnType<VueWrapper['findComponent']>) {
+  await dialog.find('#titulo').setValue('Conta de energia');
+  dialog.findComponent(InputNumber).vm.$emit('update:modelValue', 100);
+  dialog.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 0, 31));
+  await flushPromises();
+}
+
+describe('financial account reliability', () => {
+  it('offers settlement for a legacy overdue account', async () => {
+    invoice.status = 'VE';
+    invoice.origem_cartao = null;
+    await mountBills();
+    const menu = wrapper.findComponent(SplitButton).props('model') as MenuItem[];
+    expect(menu.some((item) => item.label === 'Dar baixa')).toBe(true);
+  });
+  it('shows an error instead of zero totals when the summary cannot be loaded', async () => {
+    mocks.resumes.mockRejectedValueOnce(new Error('Resposta perdida'));
+    await mountBills();
+    expect(wrapper.find('.card-resume-container').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Não foi possível carregar os totais deste período.');
+    await wrapper.findAll('button').find((button) => button.text() === 'Tentar novamente')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.card-resume-container').exists()).toBe(true);
+  });
+  it('preserves an inactive historical category when changing only the title', async () => {
+    invoice.id_categoria = 42;
+    const historicalCategory = { id: 42, id_usuario: 1, nome: 'Categoria antiga', ativo: 'N', tipo: 'D' };
+    mocks.findCategories.mockResolvedValue({ data: [historicalCategory] });
+    const dialog = await openInvoice();
+    const categorySelect = dialog.findAllComponents(Select).find((select) => select.props('inputId') === 'categoria-conta-edicao')!;
+    expect(categorySelect.props('modelValue')).toEqual(historicalCategory);
+    expect(categorySelect.props('options')).toContainEqual(historicalCategory);
+    await dialog.find('#titulo').setValue('Título corrigido');
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.updateBills).toHaveBeenCalledWith(10, expect.objectContaining({ id_categoria: 42 }));
+  });
+
+  it('preserves a category ID missing from lookup data', async () => {
+    invoice.id_categoria = 42;
+    const dialog = await openInvoice();
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.updateBills).toHaveBeenLastCalledWith(10, expect.objectContaining({ id_categoria: 42 }));
+  });
+
+  it('removes the historical category only when the user explicitly clears it', async () => {
+    invoice.id_categoria = 42;
+    mocks.findCategories.mockResolvedValue({ data: [{ id: 42, id_usuario: 1, nome: 'Antiga', ativo: 'N', tipo: 'D' }] });
+    const dialog = await openInvoice();
+    dialog.findAllComponents(Select).find((select) => select.props('inputId') === 'categoria-conta-edicao')!.vm.$emit('update:modelValue', null);
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.updateBills).toHaveBeenCalledWith(10, expect.objectContaining({ id_categoria: null }));
+  });
+
+  it('rejects creation without a due date instead of inventing today', async () => {
+    const dialog = await openCreate();
+    await dialog.find('#titulo').setValue('Conta sem vencimento');
+    dialog.findComponent(InputNumber).vm.$emit('update:modelValue', 100);
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.createBills).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'warn' }));
+  });
+
+  it('rejects zero paid value and sends the explicitly entered partial payment', async () => {
+    const bank = { id: 5, descricao: 'Principal', saldo: 500, principal: 'S' };
+    mocks.findBankAccounts.mockResolvedValue({ data: [bank] });
+    const dialog = await openCreate();
+    await fillAccount(dialog);
+    await dialog.findAll('button').find((button) => button.text() === 'Continuar')!.trigger('click');
+    await flushPromises();
+    await dialog.findAll('button').find((button) => button.text() === 'Continuar')!.trigger('click');
+    await flushPromises();
+    dialog.findAllComponents(Select).find((select) => select.props('options')?.some((option: { value?: string }) => option.value === 'PA'))!.vm.$emit('update:modelValue', 'PA');
+    await flushPromises();
+    dialog.findAllComponents(Select).find((select) => select.props('inputId') === 'forma-pagamento-criacao')!.vm.$emit('update:modelValue', { id: 1, descricao: 'PIX' });
+    dialog.findAllComponents(Select).find((select) => select.props('inputId') === 'banco-criacao')!.vm.$emit('update:modelValue', bank);
+    dialog.findAllComponents(DatePicker).find((picker) => picker.props('inputId') === 'data-pagamento-criacao')!.vm.$emit('update:modelValue', new Date(2030, 0, 10));
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.createBills).not.toHaveBeenCalled();
+    dialog.findAllComponents(InputNumber).find((input) => input.props('inputId') === 'valor-pago-criacao')!.vm.$emit('update:modelValue', 40);
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.createBills).toHaveBeenCalledWith(expect.objectContaining({
+      valor: 100, valor_pago: 40, status: 'PA', id_conta_bancaria: 5,
+      id_forma_pagamento: 1, data_pagamento: '2030-01-10', vencimento: '2030-01-31',
+    }));
+  });
+
+  it('reuses the idempotency key after an ambiguous creation failure', async () => {
+    mocks.createBills.mockRejectedValueOnce({ message: 'Resposta perdida' });
+    const dialog = await openCreate();
+    await fillAccount(dialog);
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    const firstPayload = mocks.createBills.mock.calls[0][0];
+    expect(firstPayload.chave_idempotencia).toMatch(/^[a-f0-9-]{36}$/);
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.createBills.mock.calls[1][0]).toEqual(firstPayload);
+  });
+
+  it('edits only metadata of a paid account and disables financial fields', async () => {
+    invoice.status = 'PA';
+    const dialog = await openInvoice();
+    expect(dialog.findComponent(InputNumber).props('disabled')).toBe(true);
+    expect(dialog.findComponent(DatePicker).props('disabled')).toBe(true);
+    await dialog.find('#titulo').setValue('Descrição corrigida');
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.updateBills).toHaveBeenCalledWith(10, { titulo: 'Descrição corrigida', descricao: '', id_categoria: null });
+  });
+
+  it('offers an explicit reversal for a paid account and displays backend refusals', async () => {
+    invoice.status = 'PA';
+    mocks.updateBills.mockRejectedValueOnce({ message: 'O saldo restante já foi pago.' });
+    await mountBills();
+    const menu = wrapper.findComponent(SplitButton).props('model') as MenuItem[];
+    const undo = menu.find((item) => item.label === 'Desfazer baixa')!;
+    undo.command!({ originalEvent: new Event('click'), item: undo });
+    await mocks.confirm.mock.calls[0][0].accept();
+    await flushPromises();
+    expect(mocks.updateBills).toHaveBeenCalledWith(10, { status: 'PE' });
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', detail: 'O saldo restante já foi pago.' }));
   });
 });

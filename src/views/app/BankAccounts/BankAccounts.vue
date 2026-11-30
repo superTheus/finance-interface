@@ -2,6 +2,7 @@
 
 import { Api } from '@/services/api';
 import { Utils } from '@/services/utils';
+import { createIdempotencyKey } from '@/services/idempotency';
 import { useUserStore } from '@/stores/user';
 import type { BankAccounts } from '@/types/types';
 import type { MenuItem } from 'primevue/menuitem';
@@ -16,6 +17,7 @@ const confirm = useConfirm();
 const toast = useToast();
 const bankAccounts = ref<BankAccounts[]>([]);
 const isEdit = ref(false);
+const savingAccount = ref(false);
 const isDialogVisible = ref(false);
 const accountSelected = ref<BankAccounts | null>(null);
 const isTransferDialogVisible = ref(false);
@@ -23,6 +25,7 @@ const isTransferring = ref(false);
 const transferOrigin = ref<BankAccounts | null>(null);
 const transferDestinationId = ref<number | null>(null);
 const transferAmount = ref<number | null>(null);
+let transferRequestKey = createIdempotencyKey();
 const destinationAccounts = computed(() => bankAccounts.value.filter(account => account.id !== transferOrigin.value?.id));
 const canTransfer = computed(() =>
   !!transferOrigin.value && !!transferDestinationId.value &&
@@ -90,7 +93,7 @@ function openTransfer(account: BankAccounts): void {
 }
 
 async function transferBalance(): Promise<void> {
-  if (!canTransfer.value || !transferOrigin.value || !transferDestinationId.value || transferAmount.value === null) return;
+  if (isTransferring.value || !canTransfer.value || !transferOrigin.value || !transferDestinationId.value || transferAmount.value === null) return;
 
   isTransferring.value = true;
   try {
@@ -98,7 +101,9 @@ async function transferBalance(): Promise<void> {
       id_origem: transferOrigin.value.id,
       id_destino: transferDestinationId.value,
       valor: transferAmount.value,
+      chave_idempotencia: transferRequestKey,
     });
+    transferRequestKey = createIdempotencyKey();
     isTransferDialogVisible.value = false;
     loadBankAccounts();
     toast.add({ severity: 'success', summary: 'Transferência realizada', life: 3000 });
@@ -142,7 +147,7 @@ function remove(account: BankAccounts): void {
 const setUpdatable = (data: BankAccounts) => {
   form.value = {
     descricao: data.descricao,
-    saldo: data.saldo,
+    saldo: Number(data.saldo),
     principal: data.principal === 'S'
   };
   isEdit.value = true;
@@ -161,29 +166,34 @@ const setNew = () => {
   accountSelected.value = null;
 };
 
-const update = () => {
-  if (accountSelected.value) {
-    api.updateBankAccount(accountSelected.value.id, {
-      descricao: form.value.descricao || '',
-      saldo: form.value.saldo || 0,
-      principal: form.value.principal ? 'S' : 'N'
-    }).then(() => {
-      loadBankAccounts();
-      isDialogVisible.value = false;
-    });
+async function saveAccount(): Promise<void> {
+  if (savingAccount.value) return;
+  const balance = form.value.saldo;
+  if (!form.value.descricao.trim() || form.value.descricao.trim().length > 100
+    || typeof balance !== 'number' || !Number.isFinite(balance)
+    || !Number.isSafeInteger(Math.round(balance * 100))
+    || Math.abs(balance * 100 - Math.round(balance * 100)) > 0.000001) {
+    toast.add({ severity: 'warn', summary: 'Confira a conta bancária', detail: 'Informe descrição de até 100 caracteres e saldo com até duas casas decimais.', life: 4000 });
+    return;
   }
-};
-
-const create = () => {
-  api.createBankAccount({
-    descricao: form.value.descricao || '',
-    saldo: form.value.saldo || 0,
-    principal: form.value.principal ? 'S' : 'N'
-  }).then(() => {
+  savingAccount.value = true;
+  const payload = {
+    descricao: form.value.descricao.trim(),
+    saldo: balance,
+    principal: form.value.principal ? 'S' as const : 'N' as const,
+  };
+  try {
+    if (isEdit.value && accountSelected.value) await api.updateBankAccount(accountSelected.value.id, payload);
+    else await api.createBankAccount(payload);
     loadBankAccounts();
     isDialogVisible.value = false;
-  });
-};
+  } catch (error) {
+    const failure = error as { message?: string; response?: { data?: { message?: string } } } | null;
+    toast.add({ severity: 'error', summary: 'Erro ao salvar conta bancária', detail: failure?.response?.data?.message || failure?.message || 'Não foi possível salvar a conta bancária.', life: 4000 });
+  } finally {
+    savingAccount.value = false;
+  }
+}
 
 loadBankAccounts();
 
@@ -234,8 +244,9 @@ loadBankAccounts();
       </div>
 
       <div class="p-field flex flex-column gap-1 mt-3">
-        <label for="saldo">Saldo</label>
+        <label for="saldo">{{ isEdit ? 'Saldo atual' : 'Saldo inicial' }}</label>
         <InputNumber id="saldo" mask="" v-model="form.saldo" :minFractionDigits="2" :maxFractionDigits="2" fluid />
+        <small v-if="isEdit">Alterações no saldo são registradas como ajustes.</small>
       </div>
 
       <div class="flex items-center gap-2 mt-3">
@@ -245,8 +256,8 @@ loadBankAccounts();
     </div>
     <template #footer>
       <div class="dialog-footer-actions mt-4">
-        <Button label="Cancelar" severity="secondary" outlined @click="isDialogVisible = false" />
-        <Button label="Salvar" class="p-button-primary" @click="isEdit ? update() : create()" />
+        <Button label="Cancelar" severity="secondary" outlined :disabled="savingAccount" @click="isDialogVisible = false" />
+        <Button label="Salvar" class="p-button-primary" :loading="savingAccount" :disabled="savingAccount" @click="saveAccount" />
       </div>
     </template>
   </Dialog>

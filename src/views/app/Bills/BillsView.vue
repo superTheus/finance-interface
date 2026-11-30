@@ -5,6 +5,7 @@ import type { BankAccounts, Bills, BillsRequest, Categories, CreditCard, FilterB
 import { computed, ref, watch } from 'vue';
 import moment from 'moment';
 import { Utils } from '@/services/utils';
+import { createIdempotencyKey } from '@/services/idempotency';
 import ModalFilters from '@/components/ModalFilters.vue';
 import ValuesTotals from '@/components/ValuesTotals.vue';
 import type { MenuItem } from 'primevue/menuitem';
@@ -33,8 +34,12 @@ const accountSelected = ref<Bills>();
 const accountToEdit = ref<Bills | null>(null);
 const accountToPay = ref<Bills | null>(null);
 const saving = ref(false);
+let createRequestKey = createIdempotencyKey();
 const loadingBills = ref(false);
 let latestBillsRequest = 0;
+let latestResumeRequest = 0;
+const loadingResumes = ref(true);
+const resumeError = ref('');
 
 const formAccount = ref<{
   tipo: "D" | "R",
@@ -58,7 +63,7 @@ const formAccount = ref<{
   cardInstallments: number;
   dataCompra: Date;
   bankAccount?: BankAccounts;
-  category?: Categories;
+  category?: Categories | null;
   valorPago: number;
   dataPagamento?: Date;
 }>({
@@ -135,9 +140,11 @@ const items = ref<{
 }[]>();
 
 const availableCategories = computed(() => categories.value.filter((category) =>
-  category.ativo === 'S' && [formAccount.value.tipo, 'A'].includes(category.tipo)
+  (category.ativo === 'S' || isEditMode.value && category.id === accountToEdit.value?.id_categoria)
+  && [formAccount.value.tipo, 'A'].includes(category.tipo)
 ));
 const isInvoiceEdit = computed(() => isEditMode.value && accountToEdit.value?.origem_cartao === 'fatura');
+const isPaidEdit = computed(() => isEditMode.value && accountToEdit.value?.status === 'PA');
 const accountPaymentForms = computed(() => formAccount.value.tipo === 'R' || isInvoiceEdit.value
   ? forms.value.filter((form) => form.descricao !== 'CARTÃO DE CRÉDITO')
   : forms.value
@@ -251,30 +258,23 @@ async function loadBills(): Promise<void> {
   }
 }
 
-function loadResumes() {
-  api.resumes({
-    inicio: filter.value.date_ranger?.start_date || moment().startOf('month').format('YYYY-MM-DD'),
-    fim: filter.value.date_ranger?.end_date || moment().endOf('month').format('YYYY-MM-DD'),
-    usuario: filter.value.filter?.id_usuario || user.user?.id || 0
-  }).then((data) => {
+async function loadResumes(): Promise<void> {
+  const requestId = ++latestResumeRequest;
+  loadingResumes.value = true;
+  resumeError.value = '';
+  try {
+    const data = await api.resumes({
+      inicio: filter.value.date_ranger?.start_date || moment().startOf('month').format('YYYY-MM-DD'),
+      fim: filter.value.date_ranger?.end_date || moment().endOf('month').format('YYYY-MM-DD'),
+      usuario: filter.value.filter?.id_usuario || user.user?.id || 0
+    });
+    if (requestId !== latestResumeRequest) return;
     resumeBills.value = data;
-  }).catch(() => {
-    resumeBills.value = {
-      quantidadeFaltaPagar: 0,
-      quantidadePaga: 0,
-      quantidadeTotalPagar: 0,
-      quantidadeFaltaReceber: 0,
-      quantidadeRecebida: 0,
-      quantidadeTotalReceber: 0,
-      totalPagar: 0,
-      totalFaltaPagar: 0,
-      totalPago: 0,
-      totalReceber: 0,
-      totalFaltaReceber: 0,
-      totalRecebido: 0,
-      saldo: 0
-    }
-  });
+  } catch {
+    if (requestId === latestResumeRequest) resumeError.value = 'Não foi possível carregar os totais deste período.';
+  } finally {
+    if (requestId === latestResumeRequest) loadingResumes.value = false;
+  }
 }
 
 function loadAllData() {
@@ -287,7 +287,7 @@ function loadAllData() {
         id_usuario: user.user?.id || 0
       }
     }),
-    api.findCategories({ filter: { ativo: 'S' }, limit: 100 }),
+    api.findCategories({}),
     api.listCreditCards()
   ]).then(([payments, accounts, categoryResponse, cards]) => {
     forms.value = payments;
@@ -297,14 +297,58 @@ function loadAllData() {
 
     formPayment.value.formaPagamento = payments[0];
     formPayment.value.bankAccount = accounts.data.find((account) => account.principal === 'S') || accounts.data[0];
+  }).catch((error) => {
+    toast.add({ severity: 'error', summary: 'Erro ao carregar opções da conta', detail: accountError(error), life: 4000 });
   });
 }
 
+function validAmount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    && Number.isSafeInteger(Math.round(value * 100))
+    && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+}
+
+function validDate(value: unknown): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
+function validateAccount(): boolean {
+  if (!formAccount.value.titulo.trim() || formAccount.value.titulo.trim().length > 100
+    || !isPaidEdit.value && (!validAmount(formAccount.value.valor) || !validDate(formAccount.value.vencimento))) {
+    toast.add({ severity: 'warn', summary: 'Confira os dados da conta', detail: 'Informe título de até 100 caracteres, valor positivo com até duas casas decimais e vencimento válido.', life: 4000 });
+    return false;
+  }
+  if (isCreditPayment.value && !isPaidEdit.value && (!formAccount.value.creditCard || !validDate(formAccount.value.dataCompra)
+    || !Number.isInteger(formAccount.value.cardInstallments) || formAccount.value.cardInstallments < 1
+    || formAccount.value.cardInstallments > formAccount.value.creditCard.limite_parcelas
+    || formAccount.value.cardInstallments > Math.round(formAccount.value.valor * 100))) {
+    toast.add({ severity: 'warn', summary: 'Confira os dados do cartão', detail: 'Selecione um cartão, uma data válida e a quantidade de parcelas permitida.', life: 4000 });
+    return false;
+  }
+  return true;
+}
+
 const createBill = () => {
+  if (saving.value || !validateAccount()) return;
+  const isSeries = !isCreditPayment.value && (formAccount.value.contaParcelada === 'S' || formAccount.value.contaFrequente === 'S');
+  const quantity = formAccount.value.contaParcelada === 'S' ? formAccount.value.total_parcelas : formAccount.value.frequencia;
+  if (isSeries && (!Number.isInteger(quantity) || Number(quantity) < 2 || Number(quantity) > 120
+    || formAccount.value.contaParcelada === 'S' && formAccount.value.contaFrequente === 'S'
+    || formAccount.value.contaParcelada === 'S' && Number(quantity) > Math.round(formAccount.value.valor * 100))) {
+    toast.add({ severity: 'warn', summary: 'Quantidade inválida', detail: 'Informe de 2 a 120 ocorrências e ao menos R$ 0,01 por parcela.', life: 4000 });
+    return;
+  }
+  const creatingPaid = !isCreditPayment.value && !isSeries && formAccount.value.status === 'PA';
+  if (creatingPaid && (!validAmount(formAccount.value.valorPago) || formAccount.value.valorPago > formAccount.value.valor
+    || !formAccount.value.formaPagamento?.id || !formAccount.value.bankAccount?.id || !validDate(formAccount.value.dataPagamento))) {
+    toast.add({ severity: 'warn', summary: 'Confira o pagamento', detail: 'Informe valor pago positivo até o valor da conta, forma de pagamento, conta bancária e data válida.', life: 4000 });
+    return;
+  }
   saving.value = true;
   const bill: Bills = {
+    chave_idempotencia: createRequestKey,
     id_usuario: user.user?.id || 0,
-    titulo: formAccount.value.titulo,
+    titulo: formAccount.value.titulo.trim(),
     tipo: formAccount.value.tipo,
     valor: formAccount.value.valor,
     vencimento: moment(formAccount.value.vencimento).format('YYYY-MM-DD'),
@@ -329,14 +373,15 @@ const createBill = () => {
     bill.status = 'PE';
   }
 
-  if (!isCreditPayment.value && formAccount.value.status === "PA") {
-    bill.id_forma_pagamento = (formAccount.value.formaPagamento || formPayment.value.formaPagamento)?.id;
-    bill.id_conta_bancaria = (formAccount.value.bankAccount || formPayment.value.bankAccount)?.id;
-    bill.data_pagamento = moment(formAccount.value.dataPagamento || formPayment.value.dataPagamento).format('YYYY-MM-DD');
-    bill.valor_pago = formAccount.value.valorPago || formPayment.value.valorPago || formAccount.value.valor;
+  if (creatingPaid) {
+    bill.id_forma_pagamento = formAccount.value.formaPagamento!.id;
+    bill.id_conta_bancaria = formAccount.value.bankAccount!.id;
+    bill.data_pagamento = moment(formAccount.value.dataPagamento).format('YYYY-MM-DD');
+    bill.valor_pago = formAccount.value.valorPago;
   }
 
   api.createBills(bill).then(() => {
+    createRequestKey = createIdempotencyKey();
     showDialogForm.value = false;
     loadBills();
     loadResumes();
@@ -353,9 +398,10 @@ const createBill = () => {
 }
 
 const paymentBill = (bill: Bills) => {
+  if (saving.value) return;
   saving.value = true;
   const valorPago = Number(formPayment.value.valorPago);
-  if (!isCreditOnPayment.value && bill.origem_cartao !== 'fatura' && valorPago > Number(bill.valor || 0)) {
+  if (!isCreditOnPayment.value && valorPago > Number(bill.valor || 0)) {
     toast.add({
       severity: 'error',
       summary: 'Erro',
@@ -365,15 +411,22 @@ const paymentBill = (bill: Bills) => {
     saving.value = false;
     return;
   }
-  if (!isCreditOnPayment.value && (!Number.isFinite(valorPago) || valorPago <= 0)) {
+  if (!isCreditOnPayment.value && !validAmount(valorPago)) {
     toast.add({ severity: 'warn', summary: 'Informe um valor pago maior que zero', life: 3000 });
+    saving.value = false;
+    return;
+  }
+
+  if (!formPayment.value.formaPagamento?.id || !validDate(formPayment.value.dataPagamento)
+    || !isCreditOnPayment.value && !formPayment.value.bankAccount?.id) {
+    toast.add({ severity: 'warn', summary: 'Confira o pagamento', detail: 'Selecione forma de pagamento, conta bancária e data válida.', life: 4000 });
     saving.value = false;
     return;
   }
 
   const update: PartialBills = { id_forma_pagamento: formPayment.value.formaPagamento.id };
   if (isCreditOnPayment.value) {
-    if (!formPayment.value.creditCard || formPayment.value.cardInstallments < 1
+    if (!formPayment.value.creditCard || !Number.isInteger(formPayment.value.cardInstallments) || formPayment.value.cardInstallments < 1
       || formPayment.value.cardInstallments > formPayment.value.creditCard.limite_parcelas) {
       toast.add({ severity: 'warn', summary: 'Selecione um cartão e a quantidade de parcelas', life: 3500 });
       saving.value = false;
@@ -404,6 +457,7 @@ const paymentBill = (bill: Bills) => {
 }
 
 const updateBill = () => {
+  if (saving.value || !validateAccount()) return;
   saving.value = true;
   const currentAccount = isEditMode.value ? accountToEdit.value : accountToPay.value;
 
@@ -418,24 +472,19 @@ const updateBill = () => {
     return;
   }
 
-  if (isInvoiceEdit.value && (!formAccount.value.titulo.trim() || formAccount.value.titulo.trim().length > 100
-    || !Number.isFinite(formAccount.value.valor) || formAccount.value.valor <= 0
-    || !formAccount.value.vencimento || !moment(formAccount.value.vencimento).isValid())) {
-    toast.add({ severity: 'warn', summary: 'Confira os dados da fatura', detail: 'Informe título, valor maior que zero e vencimento válido.', life: 4000 });
-    saving.value = false;
-    return;
-  }
-
   const bill: PartialBills = {
-    titulo: formAccount.value.titulo,
-    tipo: formAccount.value.tipo,
-    valor: formAccount.value.valor,
-    vencimento: moment(formAccount.value.vencimento).format('YYYY-MM-DD'),
+    titulo: formAccount.value.titulo.trim(),
     descricao: formAccount.value.descricao || '',
-    id_categoria: formAccount.value.category?.id ?? null,
-    id_forma_pagamento: formAccount.value.formaPagamento?.id ?? null,
+    id_categoria: formAccount.value.category === undefined
+      ? currentAccount.id_categoria ?? null : formAccount.value.category?.id ?? null,
   };
-  if (isCreditPayment.value) {
+  if (!isPaidEdit.value) {
+    bill.tipo = formAccount.value.tipo;
+    bill.valor = formAccount.value.valor;
+    bill.vencimento = moment(formAccount.value.vencimento).format('YYYY-MM-DD');
+    bill.id_forma_pagamento = formAccount.value.formaPagamento?.id ?? null;
+  }
+  if (isCreditPayment.value && !isPaidEdit.value) {
     bill.id_cartao_credito = formAccount.value.creditCard?.id ?? null;
     bill.data_compra = moment(formAccount.value.dataCompra).format('YYYY-MM-DD');
     bill.parcelas_cartao = formAccount.value.cardInstallments;
@@ -497,6 +546,21 @@ const setCardPurchasePaid = async (bill: Bills, paid: boolean) => {
     loadResumes();
   } catch (error) {
     toast.add({ severity: 'error', summary: 'Erro ao atualizar a compra', detail: accountError(error), life: 4000 });
+  } finally {
+    saving.value = false;
+  }
+};
+
+const reopenBill = async (bill: Bills) => {
+  if (!bill.id || saving.value) return;
+  saving.value = true;
+  try {
+    await api.updateBills(bill.id, { status: 'PE' });
+    toast.add({ severity: 'success', summary: 'Baixa desfeita', detail: 'A conta voltou a ficar pendente e o saldo bancário foi atualizado.', life: 4000 });
+    await loadBills();
+    loadResumes();
+  } catch (error) {
+    toast.add({ severity: 'error', summary: 'Não foi possível desfazer a baixa', detail: accountError(error), life: 5000 });
   } finally {
     saving.value = false;
   }
@@ -698,7 +762,7 @@ watch(bills, () => {
   items.value = data.map((bill) => {
     const items = []
 
-    if (bill.status === 'PE' && bill.origem_cartao !== 'compra') {
+    if (bill.status !== 'PA' && bill.origem_cartao !== 'compra') {
       items.push({
         label: 'Dar baixa',
         icon: 'pi pi-arrow-circle-down',
@@ -708,9 +772,25 @@ watch(bills, () => {
           formPayment.value.valorPago = Number(bill.valor);
           formPayment.value.formaPagamento = forms.value.find((payment) => payment.id === bill.id_forma_pagamento)
             || forms.value.find((payment) => payment.descricao !== 'CARTÃO DE CRÉDITO') || forms.value[0];
+          formPayment.value.bankAccount = bankAccounts.value.find((bank) => bank.id === bill.id_conta_bancaria)
+            || bankAccounts.value.find((bank) => bank.principal === 'S') || bankAccounts.value[0];
           accountSelected.value = bill;
           showDialogPayment.value = true;
         }
+      });
+    }
+
+    if (bill.status === 'PA' && bill.origem_cartao !== 'compra') {
+      items.push({
+        label: 'Desfazer baixa',
+        icon: 'pi pi-undo',
+        command: () => confirm.require({
+          header: 'Desfazer baixa',
+          message: 'A conta voltará a ficar pendente e a movimentação bancária será revertida. Deseja continuar?',
+          acceptLabel: 'Desfazer baixa',
+          rejectLabel: 'Cancelar',
+          accept: () => reopenBill(bill),
+        }),
       });
     }
 
@@ -720,7 +800,7 @@ watch(bills, () => {
         icon: bill.status === 'PA' ? 'pi pi-undo' : 'pi pi-check-circle',
         command: () => setCardPurchasePaid(bill, bill.status !== 'PA'),
       });
-      if (bill.status === 'PE') items.push({
+      if (bill.status !== 'PA') items.push({
         label: 'Retirar do cartão',
         icon: 'pi pi-undo',
         command: () => removeFromCard(bill),
@@ -770,7 +850,7 @@ watch(bills, () => {
 
 watch(() => formAccount.value.tipo, () => {
   if (formAccount.value.category && !availableCategories.value.some((category) => category.id === formAccount.value.category?.id)) {
-    formAccount.value.category = undefined;
+    formAccount.value.category = null;
   }
 });
 
@@ -828,8 +908,14 @@ loadAllData();
       </div>
     </div>
 
-    <div class="card-resume-container">
-      <ValuesTotals :value="resumeBills.saldo" label="Previsão de saldo" icon="pi pi-wallet"
+    <div class="resume-scope">
+      <strong>Totais gerais do período</strong>
+      <small>Pagamentos pela data de pagamento e pendências pelo vencimento. Os filtros de busca, categoria, tipo e situação afetam somente a lista.</small>
+    </div>
+    <Message v-if="resumeError" severity="error" :closable="false">{{ resumeError }} <Button label="Tentar novamente" size="small" text @click="loadResumes" /></Message>
+    <div v-else-if="loadingResumes" class="bill-loading orbit-panel" aria-live="polite">Carregando totais...</div>
+    <div v-else class="card-resume-container">
+      <ValuesTotals :value="resumeBills.saldo" label="Resultado do período" icon="pi pi-wallet"
         class="card-resume" :class="resumeBills.saldo >= 0 ? 'card-resume_green' : 'card-resume_danger'" />
       <ValuesTotals :value="resumeBills.totalPagar" label="Total de despesas" icon="pi pi-arrow-up-right"
         class="card-resume card-resume_danger" />
@@ -864,11 +950,11 @@ loadAllData();
         </Column>
         <Column field="valor" header="Valor">
           <template #body="slotProps">
-            <span>{{ utils.formatCurrency(slotProps.data.origem_cartao === 'fatura' && slotProps.data.status === 'PA'
+            <span>{{ utils.formatCurrency(slotProps.data.status === 'PA'
               ? slotProps.data.valor_pago ?? slotProps.data.valor : slotProps.data.valor) }}</span>
-            <small v-if="slotProps.data.origem_cartao === 'fatura' && slotProps.data.status === 'PA'
+            <small v-if="slotProps.data.status === 'PA'
               && slotProps.data.valor_pago != null && Number(slotProps.data.valor_pago) !== Number(slotProps.data.valor)"
-              class="block">Fatura calculada: {{ utils.formatCurrency(slotProps.data.valor) }}</small>
+              class="block">Valor original: {{ utils.formatCurrency(slotProps.data.valor) }}</small>
           </template>
         </Column>
         <Column field="id_categoria" header="Categoria">
@@ -883,7 +969,7 @@ loadAllData();
           <template #body="slotProps">
             <Badge :value="slotProps.data.origem_cartao === 'compra'
               ? slotProps.data.status === 'PA' ? 'Baixa no cartão' : 'Na fatura'
-              : slotProps.data.status === 'PA' ? 'Pago' : 'Pendente'"
+              : slotProps.data.status === 'PA' ? slotProps.data.id_conta_resultante ? 'Baixa parcial' : 'Pago' : 'Pendente'"
               :severity="slotProps.data.status === 'PA' ? 'success' : slotProps.data.origem_cartao === 'compra' ? 'info' : 'danger'">
             </Badge>
           </template>
@@ -929,7 +1015,7 @@ loadAllData();
       <p>{{ accountSelected?.origem_cartao === 'fatura' ? 'Valor efetivamente pago:' : 'Valor Pago:' }}</p>
       <InputNumber v-model="formPayment.valorPago" date-format="dd/mm/yy" class="w-full mt-2" :minFractionDigits="2"
         :maxFractionDigits="2" fluid />
-      <small v-if="accountSelected?.origem_cartao === 'fatura'">Você pode ajustar o valor pago. Se for menor que a fatura, o saldo restante será lançado como conta pendente.</small>
+      <small>Informe até o valor em aberto. Em uma baixa parcial, o restante continua pendente com o vencimento original.</small>
     </div>
 
     <div class="mt-4">
@@ -1118,19 +1204,25 @@ loadAllData();
 
                 <div class="mt-3">
                   <p> Valor Pago: </p>
-                  <InputNumber v-model="formAccount.valorPago" date-format="dd/mm/yy" class="w-full mt-2"
+                  <InputNumber inputId="valor-pago-criacao" v-model="formAccount.valorPago" date-format="dd/mm/yy" class="w-full mt-2"
                     :minFractionDigits="2" :maxFractionDigits="2" fluid />
                 </div>
 
                 <div class="mt-3">
+                  <p>Forma de pagamento:</p>
+                  <Select inputId="forma-pagamento-criacao" v-model="formAccount.formaPagamento" :options="forms.filter(form => form.descricao !== 'CARTÃO DE CRÉDITO')"
+                    optionLabel="descricao" placeholder="Selecione a forma" class="w-full mt-2" />
+                </div>
+
+                <div class="mt-3">
                   <p> Selecione Conta Bancária: </p>
-                  <Select v-model="formAccount.bankAccount" :options="bankAccounts" optionLabel="descricao"
+                  <Select inputId="banco-criacao" v-model="formAccount.bankAccount" :options="bankAccounts" optionLabel="descricao"
                     placeholder="Selecione a conta bancária" class="w-full mt-2" />
                 </div>
 
                 <div class="mt-3">
                   <p> Data do Pagamento: </p>
-                  <DatePicker v-model="formAccount.dataPagamento" date-format="dd/mm/yy" class="w-full mt-2" />
+                  <DatePicker inputId="data-pagamento-criacao" v-model="formAccount.dataPagamento" date-format="dd/mm/yy" class="w-full mt-2" />
                 </div>
               </div>
 
@@ -1144,13 +1236,14 @@ loadAllData();
       </Stepper>
 
       <div v-if="isEditMode">
-        <p v-if="isInvoiceEdit" class="mt-3">Os campos de título, valor e vencimento alterados aqui serão mantidos nos próximos recálculos da fatura.</p>
+        <p v-if="isPaidEdit" class="mt-3">Para corrigir valores ou dados do pagamento, desfaça a baixa antes de editar.</p>
+        <p v-else-if="isInvoiceEdit" class="mt-3">Confira os ajustes de valor e vencimento com os dados da sua fatura.</p>
         <div class="form-section form-grid">
           <FloatLabel class="mt-4 w-full full">
             <Select v-model="formAccount.tipo" :options="[
               { name: 'Despesa', value: 'D' },
               { name: 'Receita', value: 'R' },
-            ]" optionLabel="name" optionValue="value" placeholder="Selecione" class="w-full" :disabled="isInvoiceEdit" />
+            ]" optionLabel="name" optionValue="value" placeholder="Selecione" class="w-full" :disabled="isInvoiceEdit || isPaidEdit" />
             <label for="titulo">Tipo de Conta</label>
           </FloatLabel>
 
@@ -1162,42 +1255,42 @@ loadAllData();
           </FloatLabel>
 
           <FloatLabel class="mt-4 w-full full">
-            <InputText id="titulo" v-model="formAccount.titulo" class="w-full" :maxlength="isInvoiceEdit ? 100 : undefined" :required="isInvoiceEdit" />
+            <InputText id="titulo" v-model="formAccount.titulo" class="w-full" :maxlength="100" required />
             <label for="titulo">Título</label>
           </FloatLabel>
 
           <FloatLabel class="mt-4 w-full">
             <InputNumber id="valor" v-model="formAccount.valor" class="w-full" :minFractionDigits="2"
-              :maxFractionDigits="2" :min="isInvoiceEdit ? 0.01 : undefined" fluid />
+              :maxFractionDigits="2" :min="0.01" :disabled="isPaidEdit" fluid />
             <label for="valor">Valor</label>
           </FloatLabel>
 
           <FloatLabel class="mt-4 w-full">
-            <DatePicker id="vencimento" v-model="formAccount.vencimento" date-format="dd/mm/yy" class="w-full" />
+            <DatePicker id="vencimento" v-model="formAccount.vencimento" date-format="dd/mm/yy" class="w-full" :disabled="isPaidEdit" />
             <label for="vencimento">Data Vencimento</label>
           </FloatLabel>
 
           <div class="full">
             <label class="label" for="forma-pagamento-edicao">Forma de pagamento (opcional)</label>
             <Select inputId="forma-pagamento-edicao" v-model="formAccount.formaPagamento" :options="accountPaymentForms"
-              optionLabel="descricao" showClear placeholder="Definir antes da baixa" class="w-full" />
+              optionLabel="descricao" showClear placeholder="Definir antes da baixa" class="w-full" :disabled="isPaidEdit" />
           </div>
 
           <template v-if="isCreditPayment">
             <div>
               <label class="label" for="cartao-edicao">Cartão de crédito *</label>
               <Select inputId="cartao-edicao" v-model="formAccount.creditCard" :options="creditCards"
-                optionLabel="nome" placeholder="Selecione o cartão" class="w-full" />
+                optionLabel="nome" placeholder="Selecione o cartão" class="w-full" :disabled="isPaidEdit" />
             </div>
             <div>
               <label class="label" for="parcelas-cartao-edicao">Parcelas na fatura *</label>
               <Select inputId="parcelas-cartao-edicao" v-model="formAccount.cardInstallments"
                 :options="accountInstallmentOptions" optionLabel="label" optionValue="value"
-                :disabled="!formAccount.creditCard" placeholder="Selecione o cartão" class="w-full" />
+                :disabled="isPaidEdit || !formAccount.creditCard" placeholder="Selecione o cartão" class="w-full" />
             </div>
             <div class="full">
               <label class="label" for="data-compra-edicao">Data da compra *</label>
-              <DatePicker inputId="data-compra-edicao" v-model="formAccount.dataCompra" date-format="dd/mm/yy" class="w-full" showIcon fluid />
+              <DatePicker inputId="data-compra-edicao" v-model="formAccount.dataCompra" date-format="dd/mm/yy" class="w-full" :disabled="isPaidEdit" showIcon fluid />
               <small>Esta data determina a primeira fatura. A previsão de saldo considera o vencimento da fatura; se ela vencer no mesmo mês, o saldo mensal não muda.</small>
             </div>
           </template>
@@ -1226,6 +1319,12 @@ loadAllData();
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.85rem;
+}
+
+.resume-scope {
+  display: grid;
+  gap: .25rem;
+  color: var(--app-text-muted);
 }
 
 .filter-chips {

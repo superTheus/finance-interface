@@ -17,6 +17,9 @@ const toast = useToast();
 const confirm = useConfirm();
 const loading = ref(true);
 const saving = ref(false);
+const openingBuy = ref(false);
+const loadError = ref('');
+let latestPlanRequest = 0;
 const items = ref<PurchaseItem[]>([]);
 const categories = ref<Categories[]>([]);
 const bankAccounts = ref<BankAccounts[]>([]);
@@ -69,6 +72,7 @@ const statuses = [
   { label: 'Cancelado', value: 'cancelado' },
   { label: 'Arquivado', value: 'arquivado' },
 ];
+const editableStatuses = statuses.filter((status) => status.value !== 'comprado');
 const horizonOptions = [
   { label: '3 meses', value: 3 },
   { label: '6 meses', value: 6 },
@@ -164,6 +168,16 @@ const buyInstallmentOptions = computed(() => Array.from(
   { length: selectedBuyCard.value?.limite_parcelas ?? 0 },
   (_, index) => ({ label: `${index + 1}x`, value: index + 1 })
 ));
+const availableBuyOptions = computed(() => selectedItem.value?.opcoes?.filter((option) =>
+  option.disponivel === 'S' && option.deletado !== 'S'
+) || []);
+watch(() => buyForm.value.opcao_id, (optionId) => {
+  const option = availableBuyOptions.value.find((entry) => entry.id === optionId);
+  if (!option) return;
+  buyForm.value.valor_pago = Number(option.valor_total);
+  buyForm.value.loja = option.nome_loja;
+  buyForm.value.link = option.link || '';
+});
 watch(selectedBuyCard, (card) => {
   if (buyForm.value.parcelas_cartao > (card?.limite_parcelas ?? 0)) {
     buyForm.value.parcelas_cartao = 1;
@@ -207,7 +221,9 @@ function formatDate(date?: string | null): string {
 }
 
 async function loadAll(): Promise<void> {
+  const requestId = ++latestPlanRequest;
   loading.value = true;
+  loadError.value = '';
   try {
     const [plan, config, categoryResponse, bankResponse, forms, cards] = await Promise.all([
       api.findPurchaseItems(),
@@ -217,6 +233,7 @@ async function loadAll(): Promise<void> {
       api.payments(),
       api.listCreditCards(),
     ]);
+    if (requestId !== latestPlanRequest) return;
     items.value = plan.data;
     summary.value = plan.resumo;
     settings.value = config;
@@ -225,9 +242,11 @@ async function loadAll(): Promise<void> {
     paymentForms.value = forms;
     creditCards.value = cards;
   } catch (error) {
+    if (requestId !== latestPlanRequest) return;
+    loadError.value = 'Não foi possível carregar os valores do plano de compras.';
     toast.add({ severity: 'error', summary: 'Erro ao carregar', detail: errorMessage(error), life: 4500 });
   } finally {
-    loading.value = false;
+    if (requestId === latestPlanRequest) loading.value = false;
   }
 }
 
@@ -247,7 +266,7 @@ function openEdit(item: PurchaseItem): void {
     classificacao: item.classificacao,
     prioridade: item.prioridade,
     valor_minimo: item.valor_minimo_manual ?? item.valor_minimo,
-    valor_maximo: item.valor_maximo_manual ?? item.valor_maximo,
+    valor_maximo: item.valor_maximo_manual !== undefined ? item.valor_maximo_manual : item.valor_maximo,
     valor_referencia: item.valor_referencia,
     data_desejada: item.data_desejada ? moment(item.data_desejada).toDate() : null,
     observacoes: item.observacoes || '',
@@ -314,19 +333,20 @@ async function saveItem(): Promise<void> {
     return;
   }
   const calculatedRange = editingItemId.value ? null : initialPriceRange.value;
+  const hasManualRange = isValidPriceRange(itemForm.value.valor_minimo, itemForm.value.valor_maximo);
   if (!itemForm.value.nome.trim()) {
     toast.add({ severity: 'warn', summary: 'Revise os campos', detail: 'O nome do item é obrigatório.', life: 3500 });
     return;
   }
-  if (!calculatedRange && !isValidPriceRange(itemForm.value.valor_minimo, itemForm.value.valor_maximo)) {
+  if (!calculatedRange && !hasManualRange) {
     toast.add({ severity: 'warn', summary: 'Revise os campos', detail: 'Adicione uma opção disponível ou informe um valor mínimo maior que zero.', life: 3500 });
     return;
   }
   saving.value = true;
   const payload: Partial<PurchaseItem> = {
     ...itemForm.value,
-    valor_minimo: calculatedRange?.minimum ?? itemForm.value.valor_minimo,
-    valor_maximo: calculatedRange?.maximum ?? itemForm.value.valor_maximo,
+    valor_minimo: hasManualRange ? itemForm.value.valor_minimo : calculatedRange?.minimum ?? itemForm.value.valor_minimo,
+    valor_maximo: hasManualRange ? itemForm.value.valor_maximo : calculatedRange?.maximum ?? itemForm.value.valor_maximo,
     data_desejada: itemForm.value.data_desejada
       ? moment(itemForm.value.data_desejada).format('YYYY-MM-DD')
       : null,
@@ -477,28 +497,58 @@ async function selectOption(option: PurchaseOption): Promise<void> {
   await refreshDetails();
 }
 
-function openBuy(item: PurchaseItem): void {
-  selectedItem.value = item;
-  const chosen = item.opcoes?.find((option) => option.selecionada === 'S');
-  buyForm.value = {
-    data_compra: new Date(),
-    valor_pago: chosen?.valor_total ?? item.menor_opcao ?? item.valor_minimo,
-    loja: chosen?.nome_loja || '',
-    link: chosen?.link || '',
-    observacao: '',
-    criar_conta: true,
-    id_categoria: undefined,
-    id_conta_bancaria: bankAccounts.value.find((bank) => bank.principal === 'S')?.id ?? bankAccounts.value[0]?.id,
-    id_forma_pagamento: paymentForms.value[0]?.id,
-    id_cartao_credito: creditCards.value[0]?.id,
-    parcelas_cartao: 1,
-    opcao_id: chosen?.id,
-  };
-  buyDialog.value = true;
+async function openBuy(item: PurchaseItem): Promise<void> {
+  if (!item.id || openingBuy.value || saving.value) return;
+  openingBuy.value = true;
+  try {
+    const current = await api.getPurchaseItem(item.id);
+    if (current.comprado === 'S' || ['comprado', 'cancelado', 'arquivado'].includes(current.status)) {
+      toast.add({ severity: 'warn', summary: 'Item indisponível para compra', detail: 'Atualize o plano e confira a situação do item.', life: 4000 });
+      return;
+    }
+    selectedItem.value = current;
+    const options = availableBuyOptions.value;
+    const chosen = options.find((option) => option.selecionada === 'S')
+      ?? [...options].sort((first, second) => Number(first.valor_total) - Number(second.valor_total))[0];
+    buyForm.value = {
+      data_compra: new Date(),
+      valor_pago: Number(chosen?.valor_total ?? current.menor_opcao ?? current.valor_minimo),
+      loja: chosen?.nome_loja || '',
+      link: chosen?.link || '',
+      observacao: '',
+      criar_conta: true,
+      id_categoria: undefined,
+      id_conta_bancaria: bankAccounts.value.find((bank) => bank.principal === 'S')?.id ?? bankAccounts.value[0]?.id,
+      id_forma_pagamento: paymentForms.value[0]?.id,
+      id_cartao_credito: creditCards.value[0]?.id,
+      parcelas_cartao: 1,
+      opcao_id: chosen?.id,
+    };
+    buyDialog.value = true;
+  } catch (error) {
+    toast.add({ severity: 'error', summary: 'Erro ao preparar compra', detail: errorMessage(error), life: 4500 });
+  } finally {
+    openingBuy.value = false;
+  }
 }
 
 async function buyItem(): Promise<void> {
-  if (!selectedItem.value?.id || buyForm.value.valor_pago <= 0) return;
+  if (!selectedItem.value?.id || saving.value) return;
+  if (!Number.isFinite(buyForm.value.valor_pago) || buyForm.value.valor_pago <= 0
+    || !Number.isSafeInteger(Math.round(buyForm.value.valor_pago * 100))
+    || Math.abs(buyForm.value.valor_pago * 100 - Math.round(buyForm.value.valor_pago * 100)) > 0.000001
+    || !(buyForm.value.data_compra instanceof Date) || !Number.isFinite(buyForm.value.data_compra.getTime())) {
+    toast.add({ severity: 'warn', summary: 'Confira a compra', detail: 'Informe valor positivo com até duas casas decimais e uma data válida.', life: 4000 });
+    return;
+  }
+  if (buyForm.value.criar_conta && (!buyForm.value.id_forma_pagamento
+    || !buyUsesCreditCard.value && !buyForm.value.id_conta_bancaria
+    || buyUsesCreditCard.value && (!selectedBuyCard.value || !Number.isInteger(buyForm.value.parcelas_cartao)
+      || buyForm.value.parcelas_cartao < 1 || buyForm.value.parcelas_cartao > selectedBuyCard.value.limite_parcelas
+      || buyForm.value.parcelas_cartao > Math.round(buyForm.value.valor_pago * 100)))) {
+    toast.add({ severity: 'warn', summary: 'Confira o pagamento', detail: 'Selecione forma de pagamento e conta bancária ou cartão e parcelas válidas.', life: 4000 });
+    return;
+  }
   if (buyForm.value.link && !isSafePurchaseUrl(buyForm.value.link)) {
     toast.add({ severity: 'warn', summary: 'Link inválido', detail: 'Use uma URL HTTP ou HTTPS válida.', life: 3000 });
     return;
@@ -543,7 +593,7 @@ onMounted(loadAll);
       <div>
         <p class="eyebrow">Planejamento financeiro</p>
         <h2>Plano de compras</h2>
-        <span>Projeções consideram contas pendentes, sem incluir o saldo bancário.</span>
+        <span>Projeções partem do saldo bancário atual e consideram contas pendentes e a reserva. Recebimentos previstos dependem de confirmação.</span>
       </div>
       <div class="page-actions">
         <Button label="Reserva e horizonte" icon="pi pi-shield" severity="secondary" class="p-button-sm" @click="settingsOpen = true" />
@@ -551,11 +601,11 @@ onMounted(loadAll);
       </div>
     </div>
 
-    <div v-if="summary.alertas.length" class="alerts">
+    <div v-if="!loading && !loadError && summary.alertas.length" class="alerts">
       <Message v-for="alert in summary.alertas" :key="alert" severity="warn" :closable="false">{{ alert }}</Message>
     </div>
 
-    <div class="summary-grid">
+    <div v-if="!loading && !loadError" class="summary-grid">
       <Card><template #content><small>Planejados</small><strong>{{ summary.total_itens_planejados }}</strong></template></Card>
       <Card><template #content><small>Disponíveis agora</small><strong class="success">{{ summary.itens_disponiveis_agora }}</strong></template></Card>
       <Card><template #content><small>Meses futuros</small><strong>{{ summary.itens_meses_futuros }}</strong></template></Card>
@@ -575,6 +625,7 @@ onMounted(loadAll);
     </div>
 
     <div v-if="loading" class="loading-state orbit-panel"><ProgressSpinner strokeWidth="4" /><span>Calculando seu plano...</span></div>
+    <Message v-else-if="loadError" severity="error" :closable="false">{{ loadError }} <Button label="Tentar novamente" size="small" text @click="loadAll" /></Message>
     <div v-else-if="!filteredItems.length" class="empty-state orbit-panel">
       <i class="pi pi-shopping-cart"></i><strong>Nenhum item no plano</strong>
       <span>Adicione um desejo para receber uma projeção segura de compra.</span>
@@ -615,7 +666,7 @@ onMounted(loadAll);
                   <Button v-tooltip.top="'Ver detalhes'" icon="pi pi-eye" text rounded aria-label="Ver detalhes" @click="openDetails(data)" />
                   <Button v-if="data.comprado !== 'S'" v-tooltip.top="'Editar item'" icon="pi pi-pencil" text rounded aria-label="Editar item" @click="openEdit(data)" />
                   <Button v-if="data.comprado !== 'S'" icon="pi pi-check-circle" text rounded severity="success"
-                    v-tooltip.top="'Marcar como comprado'" aria-label="Marcar como comprado" @click="openBuy(data)" />
+                    v-tooltip.top="'Marcar como comprado'" aria-label="Marcar como comprado" :disabled="openingBuy" @click="openBuy(data)" />
                   <Button v-tooltip.top="'Excluir item'" icon="pi pi-trash" text rounded severity="danger" aria-label="Excluir item" @click="confirmDelete(data)" />
                 </div>
               </template>
@@ -674,7 +725,7 @@ onMounted(loadAll);
         </section>
         <div><label class="label">Valor de referência</label><InputNumber v-model="itemForm.valor_referencia" mode="currency" currency="BRL" locale="pt-BR" class="w-full" /></div>
         <div><label class="label" for="data-desejada">Data desejada</label><DatePicker inputId="data-desejada" v-model="itemForm.data_desejada" dateFormat="dd/mm/yy" placeholder="dd/mm/aaaa" class="w-full" showIcon iconDisplay="input" fluid /></div>
-        <div v-if="editingItemId"><label class="label">Status</label><Select v-model="itemForm.status" :options="statuses" optionLabel="label" optionValue="value" class="w-full" /></div>
+        <div v-if="editingItemId"><label class="label">Status</label><Select v-model="itemForm.status" :options="editableStatuses" optionLabel="label" optionValue="value" class="w-full" /></div>
         <div class="full"><label class="label">Observações</label><Textarea v-model="itemForm.observacoes" class="w-full" rows="3" /></div>
       </form>
       <template #footer><Button label="Cancelar" severity="secondary" @click="itemDialog = false" /><Button label="Salvar" :loading="saving" :disabled="saving" @click="saveItem" /></template>
@@ -744,7 +795,7 @@ onMounted(loadAll);
       </div>
       <template #footer>
         <Button v-if="selectedItem?.comprado !== 'S'" label="Cancelar item" severity="secondary" @click="changeStatus(selectedItem!, 'cancelar'); detailDialog = false" />
-        <Button v-if="selectedItem?.comprado !== 'S'" label="Marcar como comprado" icon="pi pi-check-circle" @click="openBuy(selectedItem!)" />
+        <Button v-if="selectedItem?.comprado !== 'S'" label="Marcar como comprado" icon="pi pi-check-circle" :loading="openingBuy" :disabled="openingBuy" @click="openBuy(selectedItem!)" />
         <Button label="Fechar" severity="secondary" @click="detailDialog = false" />
       </template>
     </Dialog>
@@ -767,8 +818,8 @@ onMounted(loadAll);
       <form class="form-grid" @submit.prevent="buyItem">
         <div><label class="label" for="data-compra">Data da compra *</label><DatePicker inputId="data-compra" v-model="buyForm.data_compra" dateFormat="dd/mm/yy" placeholder="dd/mm/aaaa" class="w-full" showIcon iconDisplay="input" fluid /></div>
         <div><label class="label">{{ buyUsesCreditCard ? 'Valor da compra *' : 'Valor pago *' }}</label><InputNumber v-model="buyForm.valor_pago" mode="currency" currency="BRL" locale="pt-BR" class="w-full" :min="0.01" /></div>
-        <div><label class="label">Loja</label><InputText v-model="buyForm.loja" class="w-full" /></div>
-        <div><label class="label">Opção escolhida</label><Select v-model="buyForm.opcao_id" :options="selectedItem?.opcoes || []" optionLabel="nome_loja" optionValue="id" showClear class="w-full" /></div>
+        <div><label class="label" for="loja-compra">Loja</label><InputText id="loja-compra" v-model="buyForm.loja" class="w-full" /></div>
+        <div><label class="label">Opção escolhida</label><Select v-model="buyForm.opcao_id" :options="availableBuyOptions" optionLabel="nome_loja" optionValue="id" showClear class="w-full" /><small>Ao trocar a opção, valor com frete, loja e link são preenchidos. Confira o valor efetivamente pago.</small></div>
         <div class="full"><label class="label">Link</label><InputText v-model="buyForm.link" class="w-full" /></div>
         <div class="full create-bill-toggle"><div><strong>Criar despesa financeira</strong><small>{{ buyUsesCreditCard ? 'Distribui a compra nas faturas do cartão.' : 'Registra a compra como paga e atualiza o saldo bancário.' }}</small></div><ToggleSwitch v-model="buyForm.criar_conta" /></div>
         <template v-if="buyForm.criar_conta">
@@ -782,7 +833,7 @@ onMounted(loadAll);
         </template>
         <div class="full"><label class="label">Observação</label><Textarea v-model="buyForm.observacao" class="w-full" rows="3" /></div>
       </form>
-      <template #footer><Button label="Cancelar" severity="secondary" @click="buyDialog = false" /><Button label="Confirmar compra" icon="pi pi-check" :loading="saving" @click="buyItem" /></template>
+      <template #footer><Button label="Cancelar" severity="secondary" @click="buyDialog = false" /><Button label="Confirmar compra" icon="pi pi-check" :loading="saving" :disabled="saving" @click="buyItem" /></template>
     </Dialog>
 
     <Dialog v-model:visible="settingsOpen" modal header="Reserva e projeção" class="settings-dialog">

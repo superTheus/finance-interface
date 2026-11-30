@@ -32,6 +32,7 @@ export interface Config {
 }
 
 export interface Bills {
+  chave_idempotencia?: string,
   id?: number,
   id_usuario: number,
   id_forma_pagamento?: number | null,
@@ -45,7 +46,7 @@ export interface Bills {
   valor: number,
   valor_pago?: number,
   tipo: "D" | "R",
-  status: "PE" | "PA",
+  status: "PE" | "PA" | "VE",
   vencimento: string | {
     BETWEEN?: [string, string]
     AND?: string
@@ -369,7 +370,8 @@ export interface CategorySummaryItem {
 
 export interface CategorySummary {
   modo: "realizado" | "previsto",
-  regra_data: "data_pagamento" | "vencimento",
+  regra_data: "data_pagamento" | "vencimento" | "data_compra_cartao_ou_data_pagamento" | "data_compra_cartao_ou_vencimento",
+  visao?: "consumo",
   inicio: string,
   fim: string,
   total_gasto: number,
