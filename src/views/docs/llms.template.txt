@@ -95,7 +95,7 @@ Perfil → "Tokens de acesso externo" → nome → "Gerar token" → copiar (exi
 
 ## API — referência
 
-Base: URL do backend (ex. local: `http://projetos.local/orbitus/back`). Todas as respostas são JSON (`application/json; charset=utf-8`), exceto rota inexistente (texto `404, Rota não encontrada`). Erros: `{"message": "..."}`.
+Base da API: `{{API_BASE_URL}}`. Todas as respostas são JSON (`application/json; charset=utf-8`), exceto rota inexistente (texto `404, Rota não encontrada`). Erros: `{"message": "..."}`.
 
 ### Autenticação
 
@@ -255,7 +255,7 @@ DELETE /private/perfil/tokens/{id}   revoga                             (somente
 ## Receitas de integração (curl)
 
 ```bash
-API=http://projetos.local/orbitus/back
+API={{API_BASE_URL}}
 TOKEN=orb_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
 

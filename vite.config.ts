@@ -1,9 +1,34 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { defineConfig, loadEnv } from 'vite'
+import { readFileSync } from 'node:fs'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import vueDevTools from 'vite-plugin-vue-devtools'
+
+// Gera /llms.txt (versão da documentação para IA) a partir do modelo, com a URL
+// da API do ambiente em uso (VITE_API_BASE_URL de .env.development/.env.production).
+function llmsTxt(): Plugin {
+  const template = fileURLToPath(new URL('./src/views/docs/llms.template.txt', import.meta.url))
+  let apiBase = ''
+  const render = () => readFileSync(template, 'utf8').replaceAll('{{API_BASE_URL}}', apiBase)
+  return {
+    name: 'orbitus-llms-txt',
+    configResolved(config) {
+      apiBase = String(config.env.VITE_API_BASE_URL || 'https://SEU-SERVIDOR-DA-API').trim().replace(/\/+$/, '')
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0] !== `${server.config.base}llms.txt`) return next()
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+        res.end(render())
+      })
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'llms.txt', source: render() })
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -20,6 +45,7 @@ export default defineConfig({
         }
       },
     },
+    llmsTxt(),
     vue(),
     vueJsx(),
     vueDevTools(),
