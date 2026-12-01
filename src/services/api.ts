@@ -64,7 +64,7 @@ export class Api {
     return response.data as UserProfile;
   }
 
-  async changeProfilePassword(data: { senha_atual: string; nova_senha: string }): Promise<void> {
+  async changeProfilePassword(data: { nova_senha: string }): Promise<void> {
     await this.instance.put('/private/perfil/senha', data);
   }
 

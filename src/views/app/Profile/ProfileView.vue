@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import UserAvatar from '@/components/UserAvatar.vue';
 import ProfilePhotoCropper from '@/components/ProfilePhotoCropper.vue';
+import PasswordInput from '@/components/PasswordInput.vue';
 import { Api } from '@/services/api';
 import { useUserStore } from '@/stores/user';
 import type { UserProfile } from '@/types/types';
@@ -11,7 +12,7 @@ const api = new Api();
 const userStore = useUserStore();
 const toast = useToast();
 const form = ref({ nome: userStore.user?.nome || '', email: userStore.user?.email || '' });
-const password = ref({ senha_atual: '', nova_senha: '', confirmar_senha: '' });
+const password = ref({ nova_senha: '', confirmar_senha: '' });
 const photoInput = ref<HTMLInputElement | null>(null);
 const loading = ref(false);
 const savingDetails = ref(false);
@@ -70,11 +71,10 @@ async function savePassword(): Promise<void> {
   savingPassword.value = true;
   try {
     await api.changeProfilePassword({
-      senha_atual: password.value.senha_atual,
       nova_senha: password.value.nova_senha,
     });
     if (userStore.user) userStore.setUser({ ...userStore.user, senha: password.value.nova_senha });
-    password.value = { senha_atual: '', nova_senha: '', confirmar_senha: '' };
+    password.value = { nova_senha: '', confirmar_senha: '' };
     toast.add({ severity: 'success', summary: 'Senha alterada', life: 3000 });
   } catch (error) {
     toast.add({ severity: 'error', summary: 'Erro ao alterar senha', detail: message(error), life: 4500 });
@@ -161,9 +161,8 @@ async function uploadCroppedPhoto(file: File): Promise<void> {
           <template #title>Alterar senha</template>
           <template #content>
             <form class="profile-form" @submit.prevent="savePassword">
-              <div><label for="current-password" class="label">Senha atual</label><InputText id="current-password" v-model="password.senha_atual" class="w-full" type="password" autocomplete="current-password" /></div>
-              <div><label for="new-password" class="label">Nova senha</label><InputText id="new-password" v-model="password.nova_senha" class="w-full" type="password" autocomplete="new-password" minlength="8" maxlength="72" /></div>
-              <div><label for="confirm-password" class="label">Confirmar nova senha</label><InputText id="confirm-password" v-model="password.confirmar_senha" class="w-full" type="password" autocomplete="new-password" /></div>
+              <div><label for="new-password" class="label">Nova senha</label><PasswordInput id="new-password" v-model="password.nova_senha" toggle-label="nova senha" autocomplete="new-password" minlength="8" maxlength="72" /></div>
+              <div><label for="confirm-password" class="label">Confirmar nova senha</label><PasswordInput id="confirm-password" v-model="password.confirmar_senha" toggle-label="confirmação da senha" autocomplete="new-password" /></div>
               <div class="form-actions"><Button type="submit" label="Alterar senha" icon="pi pi-lock" :loading="savingPassword" :disabled="loading" /></div>
             </form>
           </template>

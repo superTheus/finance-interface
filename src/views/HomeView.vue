@@ -7,6 +7,7 @@ import { Api } from '@/services/api';
 import { requestGoogleAuthCode } from '@/services/googleAuth';
 import router from '@/router';
 import logoDark from '@/assets/images/logos/logo_dark.png';
+import PasswordInput from '@/components/PasswordInput.vue';
 
 const toast = useToast();
 const userStore = useUserStore();
@@ -14,8 +15,6 @@ const api = new Api();
 
 const email = ref('');
 const pass = ref('');
-const showPass = ref(false);
-const showConfirmPass = ref(false);
 const loading = ref(false);
 const googleLoading = ref(false);
 const route = router.currentRoute;
@@ -27,17 +26,12 @@ const registerLoading = ref(false);
 watch(registering, () => {
   pass.value = '';
   confirmPass.value = '';
-  showPass.value = false;
-  showConfirmPass.value = false;
 });
 
 onMounted(() => {
   document.documentElement.classList.add('dark-mode');
 });
 
-const changePassView = () => {
-  showPass.value = !showPass.value;
-};
 
 const loginErrorMessage = (error: unknown): string => {
   if (isAxiosError(error)) {
@@ -164,28 +158,15 @@ const loginWithGoogle = async () => {
           </div>
           <div>
             <label for="register-pass" class="label">Senha</label>
-            <div class="password-control">
-              <InputText id="register-pass" v-model="pass" name="password" :type="showPass ? 'text' : 'password'"
-                autocomplete="new-password" required minlength="8" maxlength="72"
-                placeholder="Pelo menos 8 caracteres" class="password-input" />
-              <button type="button" class="password-toggle" :aria-label="showPass ? 'Ocultar senha' : 'Mostrar senha'"
-                :aria-pressed="showPass" @click="changePassView">
-                <i :class="showPass ? 'pi pi-eye-slash' : 'pi pi-eye'" aria-hidden="true"></i>
-              </button>
-            </div>
+            <PasswordInput id="register-pass" v-model="pass" name="password" field-class="password-control"
+              autocomplete="new-password" required minlength="8" maxlength="72"
+              placeholder="Pelo menos 8 caracteres" class="password-input" />
           </div>
           <div>
             <label for="register-confirm" class="label">Confirme a senha</label>
-            <div class="password-control">
-              <InputText id="register-confirm" v-model="confirmPass" name="confirm-password"
-                :type="showConfirmPass ? 'text' : 'password'" autocomplete="new-password" required minlength="8" maxlength="72"
-                placeholder="Digite a senha novamente" class="password-input" />
-              <button type="button" class="password-toggle"
-                :aria-label="showConfirmPass ? 'Ocultar confirmação da senha' : 'Mostrar confirmação da senha'"
-                :aria-pressed="showConfirmPass" @click="showConfirmPass = !showConfirmPass">
-                <i :class="showConfirmPass ? 'pi pi-eye-slash' : 'pi pi-eye'" aria-hidden="true"></i>
-              </button>
-            </div>
+            <PasswordInput id="register-confirm" v-model="confirmPass" name="confirm-password" field-class="password-control"
+              toggle-label="confirmação da senha" autocomplete="new-password" required minlength="8" maxlength="72"
+              placeholder="Digite a senha novamente" class="password-input" />
           </div>
           <Button type="submit" label="Criar conta" icon="pi pi-user-plus" class="w-full submit-button"
             :loading="registerLoading" />
@@ -207,21 +188,15 @@ const loginWithGoogle = async () => {
 
           <div>
             <label for="pass" class="label">Senha</label>
-            <div class="password-control">
-              <InputText
-                id="pass"
-                v-model="pass"
-                :type="showPass ? 'text' : 'password'"
-                name="pass"
-                placeholder="Sua senha"
-                autocomplete="current-password"
-                class="password-input"
-              />
-              <button type="button" class="password-toggle" :aria-label="showPass ? 'Ocultar senha' : 'Mostrar senha'"
-                :aria-pressed="showPass" @click="changePassView">
-                <i :class="showPass ? 'pi pi-eye-slash' : 'pi pi-eye'" aria-hidden="true"></i>
-              </button>
-            </div>
+            <PasswordInput
+              id="pass"
+              v-model="pass"
+              name="pass"
+              field-class="password-control"
+              placeholder="Sua senha"
+              autocomplete="current-password"
+              class="password-input"
+            />
           </div>
 
           <Button type="submit" label="Entrar" icon="pi pi-sign-in" class="w-full submit-button" :loading="loading" />
@@ -486,7 +461,7 @@ const loginWithGoogle = async () => {
   color: #ffffff !important;
 }
 
-.password-toggle {
+.password-control :deep(.password-field__toggle) {
   display: grid;
   place-items: center;
   position: absolute;
@@ -503,13 +478,13 @@ const loginWithGoogle = async () => {
     background-color 0.2s ease;
 }
 
-.password-toggle:hover {
+.password-control :deep(.password-field__toggle:hover) {
   color: #ffffff;
 }
 
-.password-toggle:focus-visible { outline: 2px solid var(--orbit-cyan); outline-offset: -4px; border-radius: var(--app-radius); }
+.password-control :deep(.password-field__toggle:focus-visible) { outline: 2px solid var(--orbit-cyan); outline-offset: -4px; border-radius: var(--app-radius); }
 
-.password-toggle i {
+.password-control :deep(.password-field__toggle i) {
   font-size: 1.05rem;
 }
 
