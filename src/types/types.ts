@@ -27,6 +27,18 @@ export type PartialUser = Partial<User>;
 
 export type UserProfile = Pick<User, 'id' | 'nome' | 'email' | 'foto'>;
 
+export interface AccessToken {
+  id: number;
+  nome: string;
+  prefixo: string;
+  dthr_criacao: string | null;
+  dthr_ultimo_uso: string | null;
+}
+
+export interface CreatedAccessToken extends AccessToken {
+  token: string;
+}
+
 export interface Config {
   darkMode: boolean
 }

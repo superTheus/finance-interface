@@ -2,6 +2,7 @@
 import UserAvatar from '@/components/UserAvatar.vue';
 import ProfilePhotoCropper from '@/components/ProfilePhotoCropper.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
+import AccessTokensCard from './AccessTokensCard.vue';
 import { Api } from '@/services/api';
 import { useUserStore } from '@/stores/user';
 import type { UserProfile } from '@/types/types';
@@ -167,6 +168,8 @@ async function uploadCroppedPhoto(file: File): Promise<void> {
             </form>
           </template>
         </Card>
+
+        <AccessTokensCard />
       </div>
     </div>
     <ProfilePhotoCropper :file="selectedPhoto" :visible="cropDialogVisible" :uploading="uploadingPhoto"

@@ -1,9 +1,9 @@
 import type {
-  BankAccounts, BankAccountsRequest, Bills, BillsRequest, Categories, CategoriesRequest,
+  AccessToken, BankAccounts, BankAccountsRequest, Bills, BillsRequest, Categories, CategoriesRequest,
   CategorySummary, CreditCard, CreditCardInput, FinancialSettings, Notas, PartialBankAccounts, PartialBills, PeriodMonthlyTotal,
   PartialCategories, PartialUser, PaymentsForms, PurchaseItem, PurchaseOption,
   PurchasePlanRequest, PurchasePlanResponse, PurchaseProjection, ResumeBills,
-  ResumeBillsYearly, User, UserProfile
+  ResumeBillsYearly, User, UserProfile, CreatedAccessToken
 } from '@/types/types';
 import { getUser } from '@/stores/store';
 import axios, { type AxiosInstance } from 'axios';
@@ -75,6 +75,20 @@ export class Api {
       headers: { 'Content-Type': undefined },
     });
     return response.data as UserProfile;
+  }
+
+  async listAccessTokens(): Promise<AccessToken[]> {
+    const response = await this.instance.get<AccessToken[]>('/private/perfil/tokens');
+    return response.data;
+  }
+
+  async createAccessToken(data: { nome: string }): Promise<CreatedAccessToken> {
+    const response = await this.instance.post<CreatedAccessToken>('/private/perfil/tokens', data);
+    return response.data;
+  }
+
+  async revokeAccessToken(id: number): Promise<void> {
+    await this.instance.delete(`/private/perfil/tokens/${id}`);
   }
 
   async listCreditCards(): Promise<CreditCard[]> {
