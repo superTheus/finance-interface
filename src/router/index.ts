@@ -11,6 +11,11 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
+      path: '/documentacao',
+      name: 'documentacao-publica',
+      component: () => import('@/views/docs/DocsPublicView.vue'),
+    },
+    {
       path: '/google-callback',
       name: 'google-callback',
       component: () => import('@/views/GoogleCallbackView.vue'),
@@ -40,6 +45,11 @@ const router = createRouter({
       redirect: '/app/dashboards',
       children: [
         ...Routers,
+        {
+          path: 'documentacao',
+          name: 'Documentação',
+          component: () => import('@/views/docs/DocsView.vue'),
+        },
         {
           path: 'profile',
           name: 'Perfil',

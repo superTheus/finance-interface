@@ -54,6 +54,12 @@ const isActive = (path: string) => route.path === `/app/${path}`;
         </span>
         <i class="pi pi-chevron-right"></i>
       </button>
+      <button type="button" :class="['menu-item', { active: isActive('documentacao') }]" @click="navigateTo('documentacao')">
+        <span class="menu-icon">
+          <i class="pi pi-book"></i>
+        </span>
+        <span>Documentação</span>
+      </button>
       <button type="button" class="menu-item logout" @click="userStore.logout">
         <span class="menu-icon">
           <i class="pi pi-sign-out"></i>

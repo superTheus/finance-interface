@@ -59,6 +59,14 @@ const isActive = (path: string) => route.path === `/app/${path}`;
         text
       />
       <Button
+        icon="pi pi-book"
+        aria-label="Documentação"
+        class="btn"
+        @click="navigateTo('documentacao')"
+        severity="secondary"
+        text
+      />
+      <Button
         icon="pi pi-sign-out"
         aria-label="Sair"
         class="btn"

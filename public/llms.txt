@@ -1,0 +1,292 @@
+# Orbitus — documentação para IA
+
+> Orbitus é um app web de finanças pessoais (Vue 3 + PrimeVue no front, API PHP em JSON no back). Ele controla receitas e despesas ("contas"), contas bancárias, cartões de crédito com faturas automáticas, categorias, um painel (dashboard) e um plano de compras que projeta quando é seguro comprar algo preservando uma reserva mínima. Este arquivo é a versão para modelos de linguagem e agentes: denso, explícito e com contratos exatos. A versão para pessoas fica na página /documentacao do app.
+
+Idioma do sistema: português do Brasil. Moeda: BRL (R$). Datas: `AAAA-MM-DD`. Fuso padrão do servidor: America/Manaus.
+
+## Regras para agentes que usam este arquivo
+
+- Responda ao usuário em português, usando os nomes de tela e botões exatamente como aparecem aqui (ex.: "Dar baixa", "Nova conta").
+- Nunca invente endpoints, campos ou valores de enum que não estejam listados abaixo.
+- Toda operação é sempre restrita à conta autenticada; não existe como ler ou alterar dados de outro usuário. Enviar `id_usuario` no corpo não tem efeito.
+- Para criar lançamentos de forma segura contra repetição, envie `chave_idempotencia` (ou o header `Idempotency-Key` em `/contas/criar`).
+- Antes de operações que movem dinheiro (baixa, estorno, transferência, ajuste de saldo, compra no plano), confirme com o usuário valores, conta bancária e data.
+- Valores monetários: string ou número com no máximo 2 casas decimais, até 9999999999999.99. Prefira strings (`"1250.50"`).
+
+## Glossário (termos do domínio)
+
+| Termo | Significado |
+| --- | --- |
+| Conta | Um lançamento financeiro: despesa (`tipo: "D"`) ou receita (`tipo: "R"`). Não confundir com conta bancária. |
+| Conta bancária | Onde o dinheiro está (banco, carteira). Tem saldo. Pode ser marcada como principal. |
+| Baixa | Registrar que uma conta foi paga/recebida: muda `status` para `PA`, move o saldo da conta bancária e grava uma movimentação. |
+| Baixa parcial | Pagar menos que o valor; o restante vira nova conta pendente "Saldo restante: <título>" com o mesmo vencimento. |
+| Desfazer baixa (estorno) | Voltar `status` para `PE`; devolve exatamente o valor à mesma conta bancária e cancela o saldo restante pendente. |
+| Parcelamento | `parcelas: N` divide o VALOR TOTAL em N contas mensais (centavos de resto na última). |
+| Recorrência ("Conta frequente") | `frequencia: N` repete o MESMO valor por N meses. |
+| Compra no cartão | Despesa com forma de pagamento "CARTÃO DE CRÉDITO"; gera/atualiza faturas e não conta sozinha nos totais. |
+| Fatura | Conta de despesa gerada automaticamente por cartão e ciclo (`origem_cartao: "fatura"`, `ciclo_fatura: "AAAA-MM"`), categoria "Fatura cartão de crédito". |
+| Reserva mínima | Piso de saldo protegido usado no plano de compras. Não é despesa mensal e não acumula. |
+| Horizonte | Quantos meses à frente a projeção analisa (3, 6 ou 12), estendido até a última conta pendente. |
+| Resultado do período | Receitas − despesas do período. NÃO é saldo bancário. |
+
+Status de conta: `PE` pendente, `PA` pago, `VE` vencida (legado; só leitura/filtro; filtrar `PE` inclui `VE`).
+
+## Mapa de telas (front)
+
+| Tela | Rota | Para que serve |
+| --- | --- | --- |
+| Entrar | `/` | Email + senha, ou "Entrar com Google". |
+| Cadastro | `/registrar` | Nome (≤150), email (≤190), senha (8–72) e confirmação. |
+| Dashboard | `/app/dashboards` | Indicadores do mês, gráficos de receitas x despesas, resultado mensal, pago x pendente, consumo por categoria. |
+| Contas | `/app/bills` | Criar, filtrar, dar baixa, desfazer baixa, editar e excluir receitas/despesas; compras no cartão e faturas. |
+| Contas Bancárias | `/app/banks` | Saldo de cada conta, conta principal, ajuste de saldo, transferência. |
+| Cartões de crédito | `/app/credit-cards` | Dia de fechamento, dia de vencimento e parcelamento máximo. |
+| Categorias | `/app/categories` | Nome, tipo (Despesa/Receita/Ambos), cor, ícone, ativar/inativar. |
+| Plano de compras | `/app/purchase-plan` | Desejos com prioridade, opções de preço por loja, projeção de data segura, marcar como comprado. |
+| Perfil | `/app/profile` | Foto, nome/email, nova senha, tokens de acesso externo. |
+| Documentação | `/documentacao` e `/app/documentacao` | Manual (pessoas) e esta versão para IA. |
+
+Sessão: guardada no `sessionStorage`; fechar o navegador encerra a sessão. JWT de login vale 30 dias. Tema claro/escuro: botão sol/lua no cabeçalho (preferência salva no navegador). Login com Google cria a conta automaticamente na primeira vez; um email cadastrado com senha precisa entrar com email e senha.
+
+## Fluxos de uso (passo a passo na interface)
+
+### Registrar uma despesa simples
+Contas → "Nova conta" → Passo 1 "Dados iniciais": Tipo "Despesa", Categoria (opcional), Título (≤100), Valor (>0), Data Vencimento, Forma de pagamento (opcional) → "Continuar" → Passo 2: "Conta Parcelada ?" Não, "Conta Frequente ?" Não → "Continuar" → Passo 3 "Pagamento": Pendente (ou Pago informando Valor Pago, Forma de pagamento, Conta Bancária e Data do Pagamento) → "Finalizar".
+
+### Parcelar ou repetir
+No passo 2: "Conta Parcelada ?" Sim + "Total de Parcelas" (2–120) divide o valor; ou "Conta Frequente ?" Sim + "Quantidade de meses" (2–120) repete o valor. Séries nascem sempre pendentes. Não é possível alterar parcelamento/recorrência depois.
+
+### Compra no cartão de crédito
+Pré-requisito: cartão cadastrado. Contas → "Nova conta" → Tipo Despesa → Forma de pagamento "CARTÃO DE CRÉDITO" → escolher "Cartão de crédito", "Parcelas na fatura" (1 até o limite do cartão) e "Data da compra" → "Criar compra no cartão". A compra aparece com selo "Compra no cartão" e situação "Na fatura"; as faturas ("Fatura <cartão>") são criadas/recalculadas automaticamente.
+
+Regra do ciclo: compra até o dia de fechamento (inclusive) entra na fatura do mês; depois, na do mês seguinte. Cada parcela ocupa um ciclo seguinte. Se o dia de vencimento ≤ dia de fechamento, o vencimento cai no mês seguinte ao fechamento. Dias 29–31 são limitados ao último dia do mês.
+
+### Pagar (dar baixa), inclusive parcialmente
+Contas → menu "Opções" da conta → "Dar baixa" → Valor Pago (até o valor em aberto) → Forma de pagamento (não pode ser cartão para receitas e faturas) → Conta Bancária (padrão: principal) → Data do pagamento (não pode ser futura) → "Pagar". Se o valor for menor, o restante fica pendente com o vencimento original. Para corrigir, use "Desfazer baixa".
+
+Escolher "CARTÃO DE CRÉDITO" no "Dar baixa" de uma despesa comum transforma-a em compra no cartão ("Registrar no cartão").
+
+### Pagar uma fatura
+A fatura é uma conta como outra qualquer: "Dar baixa" com o "Valor efetivamente pago". Para ajustar juros, desconto ou tarifa, edite o valor da fatura: o sistema guarda a diferença como ajuste e a mantém em recálculos futuros. Faturas não podem ser excluídas.
+
+### Transferir entre contas bancárias
+Contas Bancárias → "Opções" da conta de origem → "Transferir saldo" → Conta de destino → Valor (até o saldo da origem) → "Transferir". Exige pelo menos 2 contas e saldo positivo.
+
+### Corrigir o saldo de um banco
+Contas Bancárias → "Editar" → "Saldo atual" → "Salvar". A diferença é registrada como movimentação de ajuste.
+
+### Planejar uma compra
+Plano de compras → "Reserva e horizonte" (defina Reserva mínima e Horizonte 3/6/12 meses) → "Novo item" (Nome, Classificação, Prioridade Alta/Média/Baixa, opções de compra por loja com valor e frete, ou valor mínimo manual) → "Salvar". A coluna "Previsão" mostra "Pode comprar agora" ou a data segura. "Ver detalhes" mostra a linha do tempo. Ao comprar: "Marcar como comprado" → data, valor pago, opção, "Criar despesa financeira" (lança a despesa paga e debita o banco, ou distribui no cartão).
+
+### Integração externa
+Perfil → "Tokens de acesso externo" → nome → "Gerar token" → copiar (exibido uma única vez). Usar `Authorization: Bearer <token>`. Revogar pela lixeira.
+
+## Regras de negócio que afetam respostas
+
+1. Totais e resumos ignoram compras no cartão (só as faturas contam) e também pendências cuja forma de pagamento é cartão.
+2. Resumos com `base: "caixa"` (padrão): contas pagas contam `valor_pago` na `data_pagamento`; pendentes contam `valor` no `vencimento`. Com `base: "vencimento"`, tudo pelo vencimento. Uma conta de R$100 paga em R$40 conta 40 realizado + 60 pendente.
+3. Consumo por categoria é visão de consumo: compras no cartão contam pela data da compra com sua categoria; faturas são excluídas (evita contar duas vezes). Modo `realizado` = pago/compras até hoje; `previsto` = pendências futuras.
+4. Conta paga: só `titulo`, `descricao` e `id_categoria` podem ser alterados. Para mudar valor/data/forma, desfaça a baixa primeiro.
+5. Categoria em uso não é excluída: é inativada. Categorias inativas não aparecem em novas contas. Despesa aceita categoria `D` ou `A`; receita aceita `R` ou `A`. Nome único por usuário (sem diferenciar maiúsculas).
+6. Conta bancária com baixas ativas não pode ser excluída. Marcar uma conta como principal não desmarca as outras (mantenha apenas uma).
+7. Cartão com compras ativas não pode ser excluído. Alterar fechamento/vencimento recalcula faturas; falha (422) se mudar uma fatura já paga.
+8. Projeção do plano de compras: parte da soma dos saldos bancários; considera contas pendentes até o horizonte; despesas vencidas entram hoje; receitas vencidas são ignoradas (com alerta); receitas de hoje contam a partir de amanhã; uma compra só é segura se o saldo nunca ficar abaixo da reserva até o fim do horizonte. No modo "plano completo", itens são avaliados por prioridade (A, M, B) e cada compra projetada vira compromisso para os seguintes.
+
+## API — referência
+
+Base: URL do backend (ex. local: `http://projetos.local/orbitus/back`). Todas as respostas são JSON (`application/json; charset=utf-8`), exceto rota inexistente (texto `404, Rota não encontrada`). Erros: `{"message": "..."}`.
+
+### Autenticação
+
+- Rotas `/private/...` exigem `Authorization: Bearer <token>`.
+- Token de sessão: JWT retornado por `POST /login` ou `POST /registrar` (validade 30 dias).
+- Token de acesso externo (integrações): formato `orb_<8 hex>_<43 base64url>`, criado no Perfil. Não expira; pode ser revogado. Com ele, ficam bloqueados (403): qualquer `POST|PUT|DELETE|PATCH /private/perfil*`, `GET /private/perfil/tokens*` e todas as rotas `/root/*`. `GET /private/perfil` é permitido.
+- Header alternativo aceito: `X-Auth-Token: <token>` (para servidores que não repassam `Authorization`).
+
+Códigos: 200/201 sucesso; 400 JSON inválido; 401 sem token, token inválido/expirado/revogado; 403 operação bloqueada para token externo; 404 registro não encontrado ou de outro usuário; 409 conflito (idempotência, concorrência, email em uso); 422 validação; 500 erro interno genérico.
+
+### Rotas públicas
+
+```
+POST /login            {"email":"ana@ex.com","senha":"..."}            → 200 {id,nome,email,foto,token}
+POST /registrar        {"nome":"Ana","email":"ana@ex.com","senha":"8a72chars"} → 201 {id,nome,email,foto,token}
+GET  /payments-forms   → {"total":n,"data":[{id,descricao,tipo}]}  (ex.: PIX, DINHEIRO, CARTÃO DE DÉBITO, CARTÃO DE CRÉDITO)
+```
+Use os `id` de `/payments-forms` em `id_forma_pagamento`. Os ids variam entre instalações: os números usados nos exemplos deste arquivo são ilustrativos — sempre consulte `/payments-forms` antes de lançar. O item com `descricao` "CARTÃO DE CRÉDITO" ativa o fluxo de cartão.
+
+### Padrão genérico de listagem (contas, contas-bancarias, notas, tarefas, cards)
+
+`POST .../listar` com corpo opcional:
+```json
+{"filter":{"status":"PE","vencimento":{"BETWEEN":["2026-12-01","2026-12-31"]}},"limit":20,"offset":0,"order":{"cols":["vencimento"],"direction":"ASC"},"includes":{"categorias":true}}
+```
+Resposta `{"total":n,"data":[...]}`. Operadores de `filter`: igualdade (`"campo": valor`), `{"LIKE":"x"}`, `{"IN":[...]}`, `{"NOT IN":[...]}`, `{"BETWEEN":[a,b]}`, `{"IS NULL":true}`, `{"IS NOT NULL":true}`, `{"OPERATOR":"<=","VALUE":x}` (`= <> != < <= > >= LIKE NOT LIKE`), `{"OR":[v1,v2]}`, e agrupamentos `"AND"`/`"OR"` no topo. Campos precisam ser colunas reais (senão 422 "Coluna de consulta inválida."). `id_usuario` e `deletado` são sempre forçados pelo servidor. Sem `limit`, não há limite.
+
+`POST .../buscar` `{"searchTerm":"texto","limit":10}` → array simples (contas: título/descrição; contas-bancarias: descrição).
+
+### Contas (receitas e despesas) — `/private/contas`
+
+| Método | Rota | Uso |
+| --- | --- | --- |
+| POST | `/private/contas/listar` | listar com filtros (padrão genérico) |
+| POST | `/private/contas/buscar` | busca por texto |
+| POST | `/private/contas/criar` | criar (simples, paga, parcelada, recorrente ou compra no cartão) → 200 |
+| PUT | `/private/contas/atualizar/{id}` | editar, dar baixa (`status:"PA"`), desfazer (`status:"PE"`), excluir (`deletado:"S"`) |
+
+Campos aceitos (outros → 422 "Campo não permitido na conta: X"): `titulo` (1–100), `descricao`, `valor` (>0), `tipo` (`D`/`R`), `status` (`PE`/`PA`), `vencimento`, `id_categoria`, `id_conta_bancaria`, `id_forma_pagamento`, `valor_pago`, `data_pagamento`, `parcelas` (1–120, só criação), `frequencia` (1–120, só criação), `id_cartao_credito`, `data_compra`, `parcelas_cartao`, `deletado`, `chave_idempotencia`.
+
+Exemplos de criação:
+```json
+{"titulo":"Aluguel","valor":"1800.00","tipo":"D","vencimento":"2026-12-10","id_categoria":12,"frequencia":12,"chave_idempotencia":"aluguel-2027"}
+{"titulo":"Notebook","valor":"3000.00","tipo":"D","vencimento":"2026-12-05","parcelas":10}
+{"titulo":"Salário","valor":"7500.00","tipo":"R","vencimento":"2026-12-05","status":"PA","valor_pago":"7500.00","data_pagamento":"2026-12-01","id_conta_bancaria":4,"id_forma_pagamento":1}
+{"titulo":"Geladeira","valor":"4200.00","tipo":"D","vencimento":"2026-12-01","id_forma_pagamento":3,"id_cartao_credito":2,"data_compra":"2026-12-01","parcelas_cartao":6}
+```
+Respostas: registro criado; séries incluem `contas_geradas`; baixa parcial inclui `conta_resultante`.
+
+Regras: séries só pendentes ("Parcelas e recorrências devem ser criadas pendentes."); `parcelas` e `frequencia` são exclusivos; compra no cartão só para `tipo D`, não aceita `parcelas`/`frequencia` e não nasce paga. Idempotência: mesma chave + mesmos dados devolve o resultado original; mesma chave + dados diferentes → 409.
+
+Baixa (PUT):
+```json
+{"status":"PA","valor_pago":"600.00","data_pagamento":"2026-12-01","id_conta_bancaria":4,"id_forma_pagamento":1}
+```
+`valor_pago` > 0 e ≤ `valor`; `data_pagamento` não futura; conta bancária obrigatória; forma ≠ cartão. Receita soma no banco; despesa subtrai.
+
+Desfazer baixa: `{"status":"PE"}`. Excluir: `{"deletado":"S"}` (se paga, é estornada antes). Editar fatura: `{"titulo":"...","valor":1250.50,"vencimento":"2027-01-05"}` (diferença vira ajuste persistente).
+
+### Contas bancárias — `/private/contas-bancarias`
+
+| Método | Rota | Corpo / Resultado |
+| --- | --- | --- |
+| POST | `/listar`, `/buscar` | padrão genérico |
+| POST | `/criar` | `{"descricao":"Nubank","saldo":"2500.00","principal":"S"}` (descrição 1–100; saldo pode ser negativo; `principal` `S`/`N`) |
+| PUT | `/atualizar/{id}` | parcial: `descricao`, `observacoes`, `saldo`, `principal`; mudar `saldo` grava ajuste |
+| DELETE | `/excluir/{id}` | `{"success":true}`; 422 se houver baixas ativas |
+| POST | `/transferir` | `{"id_origem":4,"id_destino":7,"valor":"500.00","chave_idempotencia":"transf-001"}`; 422 "Saldo insuficiente na conta de origem."; idempotência apenas pelo corpo |
+
+### Cartões de crédito — `/private/cartoes-credito`
+
+```
+GET    /private/cartoes-credito        → {"data":[{id,nome,dia_fechamento,dia_vencimento,limite_parcelas}]}
+POST   /private/cartoes-credito        {"nome":"Nubank","dia_fechamento":25,"dia_vencimento":5,"limite_parcelas":12} → 201
+PUT    /private/cartoes-credito/{id}   (mesmos campos; recalcula faturas)
+DELETE /private/cartoes-credito/{id}   → {"success":true}; 422 se houver compras ativas
+```
+Dias 1–31; `limite_parcelas` 1–120 (padrão 12).
+
+### Categorias — `/private/categorias`
+
+```
+POST   /listar            {"filter":{"pesquisa":"merc","tipo":"D","ativo":"S"},"limit":50,"offset":0} → {total,data}
+POST   /criar             {"nome":"Mercado","descricao":"Feira","cor":"#22c55e","icone":"pi-shopping-cart","tipo":"D"} → 201
+PUT    /atualizar/{id}
+PATCH  /ativar/{id} | /inativar/{id}
+DELETE /excluir/{id}      → {"success":true} ou {"inativada":true,...} se estiver em uso
+```
+`tipo`: `D` despesa, `R` receita, `A` ambos (padrão na API). `cor` `#RRGGBB`; `icone` `pi-...`. `limit` 1–100.
+
+### Configurações financeiras — `/private/configuracoes-financeiras`
+
+```
+GET /private/configuracoes-financeiras → {reserva_minima,utilizar_reserva,horizonte_meses}
+PUT /private/configuracoes-financeiras {"reserva_minima":3000,"utilizar_reserva":"S","horizonte_meses":6}
+```
+`horizonte_meses` ∈ {3, 6, 12}; `reserva_minima` ≥ 0.
+
+### Resumos — `/private/resumos` (todos POST)
+
+Corpo comum: `{"inicio":"2026-12-01","fim":"2026-12-31","base":"caixa"}` (`base`: `caixa` padrão ou `vencimento`).
+
+| Rota | Retorno principal |
+| --- | --- |
+| `/geral` | `totalPagar, totalPago, totalFaltaPagar, totalReceber, totalRecebido, totalFaltaReceber`, quantidades, `saldo`/`resultado_periodo` (resultado, não saldo bancário) |
+| `/anual` | corpo `{"ano":2026,"base":"vencimento"}` → 12 meses `{mes,totalPagar,totalReceber,saldo}` |
+| `/periodo` | `[{mes:"AAAA-MM",totalReceber,totalPagar,saldo}]` |
+| `/categorias` | `modo` `realizado`/`previsto` → `total_gasto, categoria_maior_gasto, percentual_maior_categoria, quantidade_sem_categoria, media_por_categoria, categorias[{categoria,total,quantidade,percentual,evolucao_percentual}]` |
+| `/plano-compras` | resumo do plano: itens planejados, disponíveis agora, menor custo, saldo disponível, próxima compra sugerida |
+
+### Plano de compras — `/private/plano-compras`
+
+Enums: `prioridade` `A`/`M`/`B`; `status` `planejado`, `em_pesquisa`, `disponivel`, `programado`, `comprado`, `cancelado`, `arquivado`.
+
+| Método | Rota | Uso |
+| --- | --- | --- |
+| POST | `/listar` | `{"filter":{"status":"planejado","prioridade":"A","pesquisa":"..."}}` → `{total,data,resumo}` |
+| POST | `/criar` | item (+ `opcoes` opcionais) → 201 |
+| GET | `/{id}` | item com opções, histórico, `projecao_individual`, `projecao_plano_completo` |
+| PUT | `/atualizar/{id}` | editar (não aceita `status:"comprado"`) |
+| DELETE | `/excluir/{id}` | arquiva e remove |
+| PATCH | `/{id}/comprar` | registrar compra (idempotente) |
+| PATCH | `/{id}/cancelar`, `/{id}/arquivar` | mudar situação |
+| POST | `/{id}/projetar` | `{"modo":"individual"}` ou `{"modo":"plano_completo"}` |
+| POST | `/projetar-todos` | projeção do plano inteiro |
+| POST | `/{id}/opcoes/listar` | opções (com `valor_total` = valor + frete) |
+| POST | `/{id}/opcoes/criar` | `{"nome_loja":"Loja Y","link":"https://...","valor":1399,"frete":0,"disponivel":"S"}` → 201 |
+| PUT/DELETE | `/{id}/opcoes/{opcaoId}` | editar / remover opção |
+| PATCH | `/{id}/opcoes/{opcaoId}/selecionar` | marcar opção escolhida |
+
+Criar item:
+```json
+{"nome":"Cadeira ergonômica","classificacao":"Casa","prioridade":"A","valor_minimo":1200,"valor_maximo":2000,"data_desejada":"2027-03-01","opcoes":[{"nome_loja":"Loja X","link":"https://lojax.com/cadeira","valor":1499.9,"frete":30,"disponivel":"S"}]}
+```
+Comprar:
+```json
+{"data_compra":"2026-12-01","valor_pago":"1529.90","opcao_id":3,"loja":"Loja X","criar_conta":true,"id_forma_pagamento":1,"id_conta_bancaria":4,"id_categoria":9}
+```
+Projeção: `status_projecao` (`disponivel`, `futura`, `fora_horizonte`, `inconclusiva`), `pode_comprar_agora`, `data_sugerida`, `valor_usado_no_calculo`, `saldo_antes_da_compra`, `saldo_apos_compra`, `motivo`, `linha_tempo[{data,receitas,despesas,saldo}]`, `alertas`.
+
+### Perfil e tokens — `/private/perfil`
+
+```
+GET    /private/perfil               → {id,nome,email,foto}           (permitido para token externo)
+PUT    /private/perfil               {"nome","email"}                   (somente sessão)
+PUT    /private/perfil/senha         {"nova_senha":"8 a 72"}            (somente sessão)
+POST   /private/perfil/foto          multipart campo "foto" JPG/PNG/WebP ≤5MB (somente sessão)
+GET    /private/perfil/tokens        lista sem segredo                  (somente sessão)
+POST   /private/perfil/tokens        {"nome":"ERP"} → 201 com "token" (única vez) (somente sessão)
+DELETE /private/perfil/tokens/{id}   revoga                             (somente sessão)
+```
+
+### Notas, tarefas e cards (kanban) — uso secundário
+
+`/private/notas`, `/private/tarefas`, `/private/cards`: `POST /criar`, `POST /listar` (genérico), `PUT /atualizar/{id}`; excluir com `{"deletado":"S"}`. `cards`: `titulo`, `ordem` (obrigatório). `tarefas`: `id_card` (obrigatório), `titulo`, `descricao` (obrigatória).
+
+## Receitas de integração (curl)
+
+```bash
+API=http://projetos.local/orbitus/back
+TOKEN=orb_xxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")
+
+# De quem é o token?
+curl -s "${H[@]}" "$API/private/perfil"
+
+# Despesas pendentes de dezembro
+curl -s "${H[@]}" -X POST "$API/private/contas/listar" \
+  -d '{"filter":{"tipo":"D","status":"PE","vencimento":{"BETWEEN":["2026-12-01","2026-12-31"]}},"order":{"cols":["vencimento"],"direction":"ASC"}}'
+
+# Lançar uma despesa (idempotente)
+curl -s "${H[@]}" -X POST "$API/private/contas/criar" -H "Idempotency-Key: mercado-2026-12-01" \
+  -d '{"titulo":"Mercado","valor":"312.40","tipo":"D","vencimento":"2026-12-01"}'
+
+# Dar baixa
+curl -s "${H[@]}" -X PUT "$API/private/contas/atualizar/123" \
+  -d '{"status":"PA","valor_pago":"312.40","data_pagamento":"2026-12-01","id_conta_bancaria":4,"id_forma_pagamento":1}'
+
+# Resultado do mês
+curl -s "${H[@]}" -X POST "$API/private/resumos/geral" -d '{"inicio":"2026-12-01","fim":"2026-12-31"}'
+
+# Saldos bancários
+curl -s "${H[@]}" -X POST "$API/private/contas-bancarias/listar" -d '{}'
+```
+
+## Perguntas frequentes (para responder usuários)
+
+- "Meu resultado do mês está negativo mas tenho dinheiro no banco": resultado do período é receitas − despesas do período, não saldo bancário.
+- "A compra no cartão não aparece nos totais": correto; ela entra pela fatura do cartão.
+- "Não consigo editar o valor de uma conta paga": desfaça a baixa ("Desfazer baixa"), edite e dê baixa de novo.
+- "Excluí uma categoria e ela continua lá": estava em uso, então foi apenas inativada.
+- "Não consigo excluir uma conta bancária": ela tem baixas ativas; desfaça-as antes.
+- "O plano diz que não posso comprar agora": a compra deixaria o saldo abaixo da reserva mínima em algum momento do horizonte; veja a linha do tempo em "Ver detalhes".
+- "Meu token parou de funcionar": foi revogado ou a conta foi excluída; gere outro no Perfil.
