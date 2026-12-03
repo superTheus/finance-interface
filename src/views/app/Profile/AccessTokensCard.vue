@@ -119,7 +119,7 @@ onMounted(loadTokens);
           </div>
         </Message>
 
-        <div v-if="loading" class="tokens__empty">Carregando tokens...</div>
+        <template v-if="loading"><!-- carregamento exibido pelo loader global --></template>
         <div v-else-if="!tokens.length" class="tokens__empty">Nenhum token ativo.</div>
         <ul v-else class="tokens__list">
           <li v-for="token in tokens" :key="token.id" class="tokens__item">

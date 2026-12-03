@@ -50,7 +50,7 @@ afterEach(async () => {
 function mountDashboard() {
   wrapper = mount(DashboardView, {
     attachTo: document.body,
-    global: { plugins: [definePrimeVue], stubs: { Chart: true, OrbitLoader: true, teleport: true } },
+    global: { plugins: [definePrimeVue], stubs: { Chart: true, teleport: true } },
   });
 }
 

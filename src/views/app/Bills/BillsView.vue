@@ -914,7 +914,7 @@ loadAllData();
       <small>Receitas e despesas pelo vencimento, incluindo contas já pagas. Compras no cartão entram somente pelas faturas. Os filtros de busca, categoria, tipo e situação afetam somente a lista.</small>
     </div>
     <Message v-if="resumeError" severity="error" :closable="false">{{ resumeError }} <Button label="Tentar novamente" size="small" text @click="loadResumes" /></Message>
-    <div v-else-if="loadingResumes" class="bill-loading orbit-panel" aria-live="polite">Carregando totais...</div>
+    <template v-else-if="loadingResumes"><!-- carregamento exibido pelo loader global --></template>
     <div v-else class="card-resume-container">
       <ValuesTotals :value="resumeBills.saldo" label="Resultado do período" icon="pi pi-wallet"
         class="card-resume" :class="resumeBills.saldo >= 0 ? 'card-resume_green' : 'card-resume_danger'" />
@@ -932,10 +932,7 @@ loadAllData();
       <h3>{{ total }} {{ total === 1 ? 'conta encontrada' : 'contas encontradas' }}</h3>
     </div>
 
-    <div v-if="loadingBills" class="bill-loading orbit-panel" aria-live="polite">
-      <ProgressSpinner strokeWidth="4" />
-      <span>Carregando contas...</span>
-    </div>
+    <template v-if="loadingBills"><!-- carregamento exibido pelo loader global --></template>
 
     <div v-else-if="bills.length" class="responsive-table">
       <DataTable :value="bills" stripedRows tableStyle="min-width: 50rem" sortMode="multiple">
@@ -1347,20 +1344,6 @@ loadAllData();
   color: var(--app-text-muted);
   font-size: 0.95rem;
   font-weight: 700;
-}
-
-.bill-loading {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 0.65rem;
-  min-height: 10rem;
-  color: var(--app-text-muted);
-}
-
-.bill-loading :deep(.p-progressspinner) {
-  width: 2.5rem;
-  height: 2.5rem;
 }
 
 .empty-state {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import ValuesTotals from '@/components/ValuesTotals.vue';
-import OrbitLoader from '@/components/OrbitLoader.vue';
 import { mounths } from '@/constants/constants';
 import { Api } from '@/services/api';
 import { useUserStore } from '@/stores/user';
@@ -560,7 +559,7 @@ loadBankAccounts();
     </div>
 
     <Message v-if="resumeError" severity="error" :closable="false">{{ resumeError }} <Button label="Tentar novamente" size="small" text @click="loadResumes" /></Message>
-    <OrbitLoader v-else-if="loading" compact label="Calculando indicadores..." />
+    <template v-else-if="loading"><!-- carregamento exibido pelo loader global --></template>
     <div v-else class="dashboard-summary">
       <Card :class="['balance-card', balanceTone]">
         <template #content>
@@ -612,7 +611,6 @@ loadBankAccounts();
             <Chart type="bar" :data="chartData" :options="barChartOptions" class="chart"
               :style="{ minWidth: `${Math.max(840, chartMonthKeys.length * 70)}px` }" />
           </div>
-          <OrbitLoader v-else compact label="Calculando grafico..." />
         </template>
       </Card>
 

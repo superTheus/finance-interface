@@ -188,10 +188,7 @@ onMounted(loadCategories);
         showClear placeholder="Todas as situações" />
     </div>
 
-    <div v-if="loading" class="loading-state orbit-panel">
-      <ProgressSpinner strokeWidth="4" />
-      <span>Carregando categorias...</span>
-    </div>
+    <template v-if="loading"><!-- carregamento exibido pelo loader global --></template>
 
     <div v-else-if="!categories.length" class="empty-state orbit-panel">
       <i class="pi pi-tags"></i>
@@ -291,8 +288,6 @@ onMounted(loadCategories);
 .category-cell small { color: var(--app-text-muted); }
 .category-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; flex: 0 0 auto; }
 .table-actions { display: flex; gap: .1rem; }
-.loading-state { min-height: 10rem; display: grid; place-items: center; align-content: center; gap: .75rem; color: var(--app-text-muted); }
-.loading-state :deep(.p-progressspinner) { width: 2.5rem; height: 2.5rem; }
 .empty-state i { font-size: 2rem; color: var(--orbit-purple); }
 .empty-state strong, .empty-state span { display: block; margin-top: .4rem; }
 .color-field { display: flex; align-items: center; gap: .65rem; }

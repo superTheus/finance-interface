@@ -6,6 +6,7 @@ import type {
   ResumeBillsYearly, User, UserProfile, CreatedAccessToken
 } from '@/types/types';
 import { getUser } from '@/stores/store';
+import { attachGlobalLoader } from '@/services/requestLoader';
 import axios, { type AxiosInstance } from 'axios';
 
 export class Api {
@@ -29,6 +30,8 @@ export class Api {
 
       return config;
     });
+
+    attachGlobalLoader(this.instance);
   }
 
   async login(email: string, password: string): Promise<User> {

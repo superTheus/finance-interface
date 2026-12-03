@@ -1,4 +1,5 @@
 import { getUser } from '@/stores/store';
+import { attachGlobalLoader } from '@/services/requestLoader';
 import axios, { isAxiosError, type AxiosInstance } from 'axios';
 
 export type AgentChatResponse = {
@@ -77,6 +78,10 @@ export class AgentApi {
         'Content-Type': 'application/json',
       },
     });
+
+    // Registrado antes da autenticação: o axios roda os interceptors de request na ordem
+    // inversa, então o loader só abre se as credenciais estiverem ok (senão ficaria preso).
+    attachGlobalLoader(this.instance);
 
     this.instance.interceptors.request.use((config) => {
       const user = getUser();

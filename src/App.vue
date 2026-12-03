@@ -3,6 +3,7 @@ import DynamicDialog from 'primevue/dynamicdialog';
 import Toast from 'primevue/toast';
 import { onMounted } from 'vue';
 import { RouterView } from 'vue-router';
+import GlobalLoader from './components/GlobalLoader.vue';
 import { useConfigStore } from './stores/config';
 
 const configSystem = useConfigStore();
@@ -30,6 +31,7 @@ onMounted(() => {
   <ConfirmDialog />
   <DynamicDialog />
   <RouterView />
+  <GlobalLoader />
 </template>
 
 <style scoped></style>

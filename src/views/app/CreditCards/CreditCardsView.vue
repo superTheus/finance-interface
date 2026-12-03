@@ -136,10 +136,7 @@ onMounted(loadCards);
       </div>
     </div>
 
-    <div v-if="loading" class="loading-state orbit-panel">
-      <ProgressSpinner strokeWidth="4" />
-      <span>Carregando cartões...</span>
-    </div>
+    <template v-if="loading"><!-- carregamento exibido pelo loader global --></template>
     <div v-else-if="!cards.length" class="empty-state orbit-panel">
       <i class="pi pi-credit-card"></i>
       <strong>Nenhum cartão cadastrado</strong>
@@ -194,8 +191,6 @@ onMounted(loadCards);
 
 <style scoped lang="scss">
 .credit-cards-page { align-content: start; gap: .75rem; }
-.loading-state { min-height: 10rem; display: grid; place-items: center; align-content: center; gap: .75rem; color: var(--app-text-muted); }
-.loading-state :deep(.p-progressspinner) { width: 2.5rem; height: 2.5rem; }
 .empty-state i { font-size: 2rem; color: var(--orbit-purple); }
 .empty-state strong, .empty-state span { display: block; margin-top: .4rem; }
 .table-actions { display: flex; gap: .1rem; }

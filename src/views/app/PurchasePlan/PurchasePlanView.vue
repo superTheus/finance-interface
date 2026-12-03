@@ -624,7 +624,7 @@ onMounted(loadAll);
         showClear placeholder="Todos os status" />
     </div>
 
-    <div v-if="loading" class="loading-state orbit-panel"><ProgressSpinner strokeWidth="4" /><span>Calculando seu plano...</span></div>
+    <template v-if="loading"><!-- carregamento exibido pelo loader global --></template>
     <Message v-else-if="loadError" severity="error" :closable="false">{{ loadError }} <Button label="Tentar novamente" size="small" text @click="loadAll" /></Message>
     <div v-else-if="!filteredItems.length" class="empty-state orbit-panel">
       <i class="pi pi-shopping-cart"></i><strong>Nenhum item no plano</strong>
@@ -732,7 +732,7 @@ onMounted(loadAll);
     </Dialog>
 
     <Dialog v-model:visible="detailDialog" modal header="Detalhes do planejamento" class="detail-dialog">
-      <div v-if="detailLoading" class="loading-state"><ProgressSpinner /></div>
+      <template v-if="detailLoading"><!-- carregamento exibido pelo loader global --></template>
       <div v-else-if="selectedItem" class="detail-content">
         <div class="detail-header">
           <div><h3>{{ selectedItem.nome }}</h3><span>{{ selectedItem.classificacao }}</span></div>
@@ -864,8 +864,6 @@ onMounted(loadAll);
 .option-count { margin-top: .2rem; }
 .projection-reason { max-width: 19rem; margin-top: .3rem; line-height: 1.25; }
 .table-actions { display: flex; }
-.loading-state { min-height: 12rem; display: grid; place-items: center; align-content: center; gap: .65rem; color: var(--app-text-muted); }
-.loading-state :deep(.p-progressspinner) { width: 2.5rem; height: 2.5rem; }
 .empty-state i { font-size: 2rem; color: var(--orbit-purple); }
 .empty-state strong, .empty-state span { display: block; margin-top: .35rem; }
 .detail-content { display: grid; gap: .85rem; }
