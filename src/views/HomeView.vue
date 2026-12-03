@@ -6,7 +6,7 @@ import { useUserStore } from '@/stores/user';
 import { Api } from '@/services/api';
 import { requestGoogleAuthCode } from '@/services/googleAuth';
 import router from '@/router';
-import logoDark from '@/assets/images/logos/logo_dark.png';
+import AuthHeroScene from '@/components/orbitus/AuthHeroScene.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 
 const toast = useToast();
@@ -136,15 +136,18 @@ const loginWithGoogle = async () => {
 
     <section class="login-shell" aria-label="Acesso Orbitus">
       <div class="brand-side">
-        <img :src="logoDark" alt="Orbitus - suas financas, seu universo" class="brand-logo" />
+        <AuthHeroScene :mode="registering ? 'register' : 'login'" />
 
-        <div class="welcome-copy">
+        <Transition name="welcome-swap" mode="out-in">
+        <div :key="registering ? 'register' : 'login'" class="welcome-copy">
           <p class="welcome-kicker">{{ registering ? 'Comece sua jornada' : 'Bem-vindo de volta' }}</p>
           <h1>{{ registering ? 'Crie sua conta e organize suas finanças.' : 'Entre para continuar sua jornada financeira.' }}</h1>
         </div>
+        </Transition>
       </div>
 
       <div class="auth-side">
+        <Transition name="form-swap" mode="out-in">
         <form v-if="registering" class="login-form" @submit.prevent="register">
           <div>
             <label for="register-name" class="label">Nome</label>
@@ -207,6 +210,7 @@ const loginWithGoogle = async () => {
           </div>
           <p class="auth-switch">Ainda não tem conta? <RouterLink to="/registrar">Registra-se aqui</RouterLink></p>
         </form>
+        </Transition>
       </div>
     </section>
   </main>
@@ -352,12 +356,60 @@ const loginWithGoogle = async () => {
   padding-right: clamp(0rem, 3vw, 2rem);
 }
 
-.brand-logo {
-  display: block;
-  width: min(100%, 32rem);
-  aspect-ratio: 3 / 2;
-  object-fit: contain;
-  filter: drop-shadow(0 24px 50px rgba(0, 0, 0, 0.36));
+.auth-side {
+  animation: formIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+}
+
+.form-swap-enter-active,
+.form-swap-leave-active {
+  transition:
+    opacity 0.28s ease,
+    transform 0.28s ease;
+}
+
+.form-swap-enter-from {
+  opacity: 0;
+  transform: translateX(1.25rem) scale(0.98);
+}
+
+.form-swap-leave-to {
+  opacity: 0;
+  transform: translateX(-1.25rem) scale(0.98);
+}
+
+@keyframes formIn {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+}
+
+.welcome-swap-enter-active,
+.welcome-swap-leave-active {
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+
+.welcome-swap-enter-from {
+  opacity: 0;
+  transform: translateY(0.5rem);
+}
+
+.welcome-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-0.5rem);
+}
+
+.welcome-copy {
+  animation: welcomeIn 0.7s ease-out 0.7s both;
+}
+
+@keyframes welcomeIn {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
 }
 
 .welcome-copy {
@@ -546,6 +598,13 @@ const loginWithGoogle = async () => {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .welcome-copy,
+  .auth-side {
+    animation: none;
+  }
+}
+
 @media (max-width: 860px) {
   .login-shell {
     grid-template-columns: 1fr;
@@ -556,10 +615,6 @@ const loginWithGoogle = async () => {
   .brand-side {
     justify-items: center;
     text-align: center;
-  }
-
-  .brand-logo {
-    width: min(100%, 25rem);
   }
 
   .welcome-copy,
@@ -573,12 +628,28 @@ const loginWithGoogle = async () => {
     padding: 0.75rem;
   }
 
-  .brand-logo {
-    width: min(100%, 19rem);
+  .login-shell {
+    gap: 0.9rem;
+  }
+
+  .brand-side {
+    gap: 0.55rem;
+  }
+
+  .welcome-copy {
+    gap: 0.25rem;
+  }
+
+  .welcome-kicker {
+    font-size: 0.72rem;
   }
 
   .welcome-copy h1 {
-    font-size: 1.45rem;
+    font-size: 1.15rem;
+  }
+
+  .login-form {
+    gap: 0.85rem;
   }
 
   .galaxy {
