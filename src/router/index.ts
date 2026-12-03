@@ -22,15 +22,20 @@ const router = createRouter({
     },
     {
       path: '/',
-      name: 'home',
+      name: 'landing',
+      component: () => import('@/views/landing/LandingView.vue'),
+      beforeEnter: (to) => {
+        if (isAuthenticated()) return '/app';
+        // O app instalado (PWA) abre em /?source=pwa: leva direto ao login.
+        if (to.query.source === 'pwa') return { name: 'login', query: to.query };
+        return true;
+      },
+    },
+    {
+      path: '/entrar',
+      name: 'login',
       component: HomeView,
-      beforeEnter: (to, from, next) => {
-        if (isAuthenticated()) {
-          next('/app');
-        } else {
-          next();
-        }
-      }
+      beforeEnter: () => isAuthenticated() ? '/app' : true,
     },
     {
       path: '/registrar',
@@ -58,7 +63,7 @@ const router = createRouter({
       ],
       beforeEnter: (to, from, next) => {
         if (!isAuthenticated()) {
-          next('/');
+          next({ name: 'login' });
         } else {
           next();
         }

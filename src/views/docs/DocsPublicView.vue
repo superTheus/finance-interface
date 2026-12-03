@@ -19,7 +19,7 @@ const signedIn = !!sessionStorage.getItem('user');
       <div class="docs-public__actions">
         <Button :icon="config.config.darkMode ? 'pi pi-moon' : 'pi pi-sun'" aria-label="Alternar tema"
           severity="secondary" text rounded @click="config.changeTheme" />
-        <RouterLink :to="signedIn ? '/app' : '/'" class="p-button docs-public__cta">
+        <RouterLink :to="signedIn ? '/app' : '/entrar'" class="p-button docs-public__cta">
           {{ signedIn ? 'Ir para o app' : 'Entrar' }}
         </RouterLink>
       </div>

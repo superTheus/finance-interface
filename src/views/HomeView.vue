@@ -170,7 +170,7 @@ const loginWithGoogle = async () => {
           </div>
           <Button type="submit" label="Criar conta" icon="pi pi-user-plus" class="w-full submit-button"
             :loading="registerLoading" />
-          <p class="auth-switch">Já tem conta? <RouterLink to="/">Entrar</RouterLink></p>
+          <p class="auth-switch">Já tem conta? <RouterLink to="/entrar">Entrar</RouterLink></p>
         </form>
         <form v-else class="login-form" @submit.prevent="login">
           <div>

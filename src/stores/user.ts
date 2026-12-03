@@ -15,7 +15,7 @@ export const useUserStore = defineStore('user', () => {
   function logout() {
     user.value = null
     clearSession()
-    route.push({ name: 'home' })
+    route.push({ name: 'login' })
   }
 
   return { user, setUser, logout }
