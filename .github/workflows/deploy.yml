@@ -1,0 +1,83 @@
+name: Deploy front (orbitus.supertheus.site)
+
+# Todo push na master testa, compila e publica o front na VPS.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Um deploy por vez; um push novo cancela o que ainda estiver na fila.
+concurrency:
+  group: deploy-front
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEPLOY_PATH: /www/wwwroot/orbitus.supertheus.site
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+
+      - name: Instalar dependências
+        run: yarn install --frozen-lockfile
+
+      - name: Testes unitários
+        run: yarn vitest run
+
+      - name: Compilar (type-check + build)
+        env:
+          # Variáveis VITE_* vão para o navegador: são públicas, ficam em Variables (não Secrets).
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_AGENT_URL_BASE: ${{ vars.VITE_AGENT_URL_BASE }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+        run: |
+          test -n "$VITE_API_BASE_URL" || { echo "::error::Defina a variável VITE_API_BASE_URL no repositório"; exit 1; }
+          yarn build
+          test -f dist/index.html
+
+      - name: Preparar SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host vps
+            HostName ${{ secrets.VPS_HOST }}
+            User ${{ secrets.VPS_USER }}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Publicar na VPS
+        run: |
+          # --delay-updates troca os arquivos todos de uma vez no fim.
+          # .user.ini (imutável, do aaPanel) e .well-known (certificado SSL) ficam intocados.
+          # Sem --delete: abas e o PWA ainda com a versão anterior continuam achando seus assets.
+          rsync -rltz --checksum --delay-updates \
+            --exclude '.user.ini' --exclude '.well-known/' \
+            dist/ "vps:$DEPLOY_PATH/"
+          # -t grava nos arquivos a hora deste build; o que não veio neste nem nos builds
+          # dos últimos 14 dias é sobra antiga e sai.
+          ssh vps "find '$DEPLOY_PATH/assets' -type f -mtime +14 -delete; \
+            find '$DEPLOY_PATH' ! -name .user.ini -exec chown www:www {} +"
+
+      - name: Conferir se o site responde
+        run: |
+          sleep 3
+          curl -fsS -o /dev/null -w "HTTP %{http_code}\n" https://orbitus.supertheus.site/
