@@ -4,6 +4,7 @@ import DashboardView from '@/views/app/Dashboard/DashboardView.vue';
 import CategoriesView from '@/views/app/Categories/CategoriesView.vue';
 import PurchasePlanView from '@/views/app/PurchasePlan/PurchasePlanView.vue';
 import CreditCardsView from '@/views/app/CreditCards/CreditCardsView.vue';
+import ContactsView from '@/views/app/Contacts/ContactsView.vue';
 
 export const Routers = [
   {
@@ -35,6 +36,12 @@ export const Routers = [
     name: 'Categorias',
     component: CategoriesView,
     icon: 'pi-tags',
+  },
+  {
+    path: 'contacts',
+    name: 'Contatos',
+    component: ContactsView,
+    icon: 'pi-users',
   },
   {
     path: 'purchase-plan',

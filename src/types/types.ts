@@ -51,6 +51,7 @@ export interface Bills {
   id_cartao_credito?: number | null,
   id_conta_bancaria?: number,
   id_categoria?: number | null,
+  id_contato?: number | null,
   categoria?: Categories,
   token_unico?: string,
   titulo: string,
@@ -95,6 +96,20 @@ export type BillsForm = {
 };
 
 export type PartialBills = Partial<Bills>;
+
+export type BillScope = 'somente' | 'proximas' | 'anteriores' | 'todas';
+
+export type RelatedBills = {
+  anteriores: number,
+  proximas: number,
+  anteriores_pagas: number,
+  proximas_pagas: number,
+};
+
+export type UpdatedBill = Bills & {
+  contas_alteradas?: number,
+  contas_pagas_preservadas?: number,
+};
 
 export type BillsFilter = Omit<PartialBills, 'id_categoria'> & {
   id_categoria?: number | null | { IN: number[] },
@@ -161,6 +176,19 @@ export interface CreditCard {
 }
 
 export type CreditCardInput = Omit<CreditCard, 'id'>;
+
+export type PixKeyType = 'CPF' | 'CNPJ' | 'EMAIL' | 'TELEFONE' | 'ALEATORIA';
+
+export interface Contact {
+  id: number,
+  nome: string,
+  email: string | null,
+  telefone: string | null,
+  tipo_chave_pix: PixKeyType | null,
+  chave_pix: string | null,
+}
+
+export type ContactInput = Omit<Contact, 'id'>;
 
 export type PartialBankAccounts = Partial<BankAccounts>;
 

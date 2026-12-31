@@ -25,6 +25,7 @@ const sections = [
   { id: 'bancos', title: 'Contas bancárias', icon: 'pi-building-columns', group: 'Telas', keywords: 'saldo principal transferir transferência ajuste banco' },
   { id: 'cartoes', title: 'Cartões e faturas', icon: 'pi-credit-card', group: 'Telas', keywords: 'cartão crédito fatura fechamento vencimento parcelas ciclo compra ajuste juros' },
   { id: 'categorias', title: 'Categorias', icon: 'pi-tags', group: 'Telas', keywords: 'categoria cor ícone inativar ativar tipo ambos' },
+  { id: 'contatos', title: 'Contatos', icon: 'pi-users', group: 'Telas', keywords: 'contato pessoa fornecedor cliente chave pix email telefone associar' },
   { id: 'plano', title: 'Plano de compras', icon: 'pi-shopping-cart', group: 'Telas', keywords: 'desejo item opção loja frete projeção reserva horizonte comprar prioridade data segura' },
   { id: 'perfil', title: 'Perfil e segurança', icon: 'pi-user', group: 'Telas', keywords: 'foto nome email senha token acesso externo revogar' },
   { id: 'receitas', title: 'Receitas práticas', icon: 'pi-book', group: 'Guias', keywords: 'exemplo cenário salário aluguel cartão fatura juros transferência compra planejada passo a passo' },
@@ -287,7 +288,7 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
           <ol class="docs-steps">
             <li><strong>Crie sua conta</strong> em <em>Registre-se</em>: nome, email e uma senha de 8 a 72 caracteres (repita na confirmação). Ou clique em <strong>Entrar com Google</strong> — na primeira vez a conta é criada automaticamente.</li>
             <li><strong>Entre</strong> com email e senha ou com o Google. Você cai direto no <strong>Dashboard</strong>.</li>
-            <li><strong>Navegue</strong> pelo menu lateral (no celular, pelo botão <i class="pi pi-bars" aria-label="menu"></i> no topo): Dashboard, Contas, Contas Bancárias, Cartões de crédito, Categorias e Plano de compras. Seu perfil fica no cartão com sua foto, no rodapé do menu.</li>
+            <li><strong>Navegue</strong> pelo menu lateral (no celular, pelo botão <i class="pi pi-bars" aria-label="menu"></i> no topo): Dashboard, Contas, Contas Bancárias, Cartões de crédito, Categorias, Contatos e Plano de compras. Seu perfil fica no cartão com sua foto, no rodapé do menu.</li>
             <li><strong>Saia</strong> pelo botão <em>Sair</em>. A sessão também termina ao fechar o navegador.</li>
           </ol>
           <DocCallout type="tip" title="Tema claro ou escuro">
@@ -361,18 +362,21 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
         <!-- CONTAS -->
         <section v-show="visible('contas')" id="doc-contas" class="doc-section orbit-panel">
           <h2><i class="pi pi-wallet" aria-hidden="true"></i> Contas (receitas e despesas)</h2>
-          <p>O coração do sistema. No topo ficam os totais do período (resultado, despesas, receitas, falta pagar e falta receber) e abaixo a lista, 5 por página.</p>
+          <p>O coração do sistema. No topo ficam os totais do período (resultado, despesas, receitas, falta pagar e falta receber) e abaixo a lista, com 10 contas por página (mude em <em>Por página</em>).</p>
 
           <h3>Criar uma conta — “Nova conta”</h3>
           <ol class="docs-steps">
-            <li><strong>Dados iniciais</strong>: Tipo (Despesa/Receita), Categoria (opcional), Título (até 100 caracteres), Valor, Data de vencimento, Forma de pagamento (opcional) e Descrição.</li>
+            <li><strong>Dados iniciais</strong>: Tipo (Despesa/Receita), Categoria (opcional), Contato (opcional), Título (até 100 caracteres), Valor, Data de vencimento, Forma de pagamento (opcional) e Descrição.</li>
             <li><strong>Parcelas</strong>: responda <em>Conta Parcelada?</em> (divide o valor) ou <em>Conta Frequente?</em> (repete o valor). De 2 a 120 meses. Contas em série são criadas pendentes.</li>
             <li><strong>Pagamento</strong>: deixe <em>Pendente</em> ou marque <em>Pago</em> informando valor pago, forma, conta bancária e data.</li>
           </ol>
+          <h3>Alterar ou excluir uma série de uma vez</h3>
+          <p>Ao salvar a edição de uma conta parcelada ou frequente, o Orbitus pergunta se a mudança vale <strong>somente para essa</strong>, para <strong>essa e as próximas</strong>, <strong>essa e as anteriores</strong> ou <strong>todas</strong>. Só o que você mudou é aplicado às outras. Um novo vencimento mantém cada conta no seu mês, e contas já pagas recebem apenas título, descrição, categoria e contato.</p>
+          <p>Ao <strong>Excluir</strong>, aparecem as mesmas opções. As outras contas já pagas são mantidas; para excluir uma delas, faça isso individualmente.</p>
           <DocCallout type="warn">Parcelamento e recorrência não podem ser alterados depois. Se errar, exclua as ocorrências e crie de novo.</DocCallout>
 
           <h3>Filtrar</h3>
-          <p><strong>Filtrar</strong> abre: busca por título/descrição, categorias, período (mês atual, próximo mês, por mês ou por datas — sempre pelo vencimento), status e tipo. Os filtros ativos viram etiquetas que você remove com um clique. Busca, categoria, tipo e status afetam só a lista; os totais seguem o período.</p>
+          <p>Acima da lista, alterne entre <strong>Todas</strong>, <strong>Receitas</strong> e <strong>Despesas</strong>. O botão <strong>Filtrar</strong> abre: busca por título/descrição, categorias, período (mês atual, próximo mês, por mês ou por datas — sempre pelo vencimento), status e tipo. Os filtros ativos viram etiquetas que você remove com um clique. Busca, categoria, tipo e status afetam só a lista; os totais seguem o período.</p>
 
           <h3>Ações de cada conta (menu “Opções”)</h3>
           <div class="docs-table-wrap">
@@ -381,7 +385,7 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
               <tbody>
                 <tr><td><strong>Dar baixa</strong></td><td>Pagou ou recebeu. Informe valor (até o valor em aberto), forma de pagamento, conta bancária e data (não pode ser futura).</td></tr>
                 <tr><td><strong>Desfazer baixa</strong></td><td>Lançou o pagamento errado. O saldo do banco é devolvido.</td></tr>
-                <tr><td><strong>Editar</strong></td><td>Corrigir dados. Em conta paga, só título, descrição e categoria — para o resto, desfaça a baixa antes.</td></tr>
+                <tr><td><strong>Editar</strong></td><td>Corrigir dados. Em conta paga, só título, descrição, categoria e contato — para o resto, desfaça a baixa antes.</td></tr>
                 <tr><td><strong>Excluir</strong></td><td>Remove a conta (se estiver paga, o pagamento é desfeito antes). Faturas não podem ser excluídas.</td></tr>
                 <tr><td><strong>Retirar do cartão</strong></td><td>Em compras no cartão pendentes: desfaz o lançamento no cartão e recalcula a fatura.</td></tr>
               </tbody>
@@ -439,6 +443,17 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
             <li><strong>Inativar</strong> (ícone de olho) esconde a categoria de novos lançamentos sem alterar os antigos.</li>
             <li><strong>Excluir</strong> uma categoria em uso apenas a inativa — seu histórico fica intacto.</li>
             <li>A categoria “Fatura cartão de crédito” é criada automaticamente para as faturas.</li>
+          </ul>
+        </section>
+
+        <!-- CONTATOS -->
+        <section v-show="visible('contatos')" id="doc-contatos" class="doc-section orbit-panel">
+          <h2><i class="pi pi-users" aria-hidden="true"></i> Contatos</h2>
+          <ul class="docs-list">
+            <li>Só o <strong>nome</strong> é obrigatório. Email, telefone e chave Pix são opcionais.</li>
+            <li>A chave Pix é informada junto com o tipo: CPF, CNPJ, Email, Telefone ou Chave aleatória.</li>
+            <li>Para associar a uma conta, escolha o contato em <em>Contas → Nova conta</em> ou em <em>Editar</em>. Em contas parceladas ou frequentes, ele vale para todas as ocorrências criadas.</li>
+            <li><strong>Excluir</strong> um contato mantém as contas dele, que ficam sem contato.</li>
           </ul>
         </section>
 
@@ -549,6 +564,7 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
                 <tr><td>Contas</td><td><code>POST /private/contas/listar</code> · <code>/buscar</code> · <code>/criar</code> · <code>PUT /private/contas/atualizar/{id}</code></td></tr>
                 <tr><td>Bancos</td><td><code>POST /private/contas-bancarias/listar</code> · <code>/criar</code> · <code>/transferir</code> · <code>PUT /atualizar/{id}</code> · <code>DELETE /excluir/{id}</code></td></tr>
                 <tr><td>Cartões</td><td><code>GET|POST /private/cartoes-credito</code> · <code>PUT|DELETE /private/cartoes-credito/{id}</code></td></tr>
+                <tr><td>Contatos</td><td><code>GET|POST /private/contatos</code> · <code>PUT|DELETE /private/contatos/{id}</code></td></tr>
                 <tr><td>Categorias</td><td><code>POST /private/categorias/listar</code> · <code>/criar</code> · <code>PUT /atualizar/{id}</code> · <code>PATCH /ativar|inativar/{id}</code></td></tr>
                 <tr><td>Resumos</td><td><code>POST /private/resumos/geral</code> · <code>/anual</code> · <code>/periodo</code> · <code>/categorias</code> · <code>/plano-compras</code></td></tr>
                 <tr><td>Plano</td><td><code>POST /private/plano-compras/listar</code> · <code>/criar</code> · <code>GET /{id}</code> · <code>PATCH /{id}/comprar</code> · <code>POST /{id}/projetar</code></td></tr>

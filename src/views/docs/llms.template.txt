@@ -43,6 +43,7 @@ Status de conta: `PE` pendente, `PA` pago, `VE` vencida (legado; só leitura/fil
 | Contas Bancárias | `/app/banks` | Saldo de cada conta, conta principal, ajuste de saldo, transferência. |
 | Cartões de crédito | `/app/credit-cards` | Dia de fechamento, dia de vencimento e parcelamento máximo. |
 | Categorias | `/app/categories` | Nome, tipo (Despesa/Receita/Ambos), cor, ícone, ativar/inativar. |
+| Contatos | `/app/contacts` | Nome (obrigatório), email, telefone e chave Pix; podem ser associados a contas. |
 | Plano de compras | `/app/purchase-plan` | Desejos com prioridade, opções de preço por loja, projeção de data segura, marcar como comprado. |
 | Perfil | `/app/profile` | Foto, nome/email, nova senha, tokens de acesso externo. |
 | Documentação | `/documentacao` e `/app/documentacao` | Manual (pessoas) e esta versão para IA. |
@@ -52,13 +53,13 @@ Sessão: guardada no `sessionStorage`; fechar o navegador encerra a sessão. JWT
 ## Fluxos de uso (passo a passo na interface)
 
 ### Registrar uma despesa simples
-Contas → "Nova conta" → Passo 1 "Dados iniciais": Tipo "Despesa", Categoria (opcional), Título (≤100), Valor (>0), Data Vencimento, Forma de pagamento (opcional) → "Continuar" → Passo 2: "Conta Parcelada ?" Não, "Conta Frequente ?" Não → "Continuar" → Passo 3 "Pagamento": Pendente (ou Pago informando Valor Pago, Forma de pagamento, Conta Bancária e Data do Pagamento) → "Finalizar".
+Contas → "Nova conta" → Passo 1 "Dados iniciais": Tipo "Despesa", Categoria (opcional), Contato (opcional), Título (≤100), Valor (>0), Data Vencimento, Forma de pagamento (opcional) → "Continuar" → Passo 2: "Conta Parcelada ?" Não, "Conta Frequente ?" Não → "Continuar" → Passo 3 "Pagamento": Pendente (ou Pago informando Valor Pago, Forma de pagamento, Conta Bancária e Data do Pagamento) → "Finalizar".
 
 ### Parcelar ou repetir
 No passo 2: "Conta Parcelada ?" Sim + "Total de Parcelas" (2–120) divide o valor; ou "Conta Frequente ?" Sim + "Quantidade de meses" (2–120) repete o valor. Séries nascem sempre pendentes. Não é possível alterar parcelamento/recorrência depois.
 
 ### Compra no cartão de crédito
-Pré-requisito: cartão cadastrado. Contas → "Nova conta" → Tipo Despesa → Forma de pagamento "CARTÃO DE CRÉDITO" → escolher "Cartão de crédito", "Parcelas na fatura" (1 até o limite do cartão) e "Data da compra" → "Criar compra no cartão". A compra aparece com selo "Compra no cartão" e situação "Na fatura"; as faturas ("Fatura <cartão>") são criadas/recalculadas automaticamente.
+Pré-requisito: cartão cadastrado. Contas → "Nova conta" → Tipo Despesa → Forma de pagamento "CARTÃO DE CRÉDITO" → escolher "Cartão de crédito", "Parcelas na fatura" (1 até o limite do cartão) e "Data da compra" → "Criar compra no cartão". A compra aparece com selo "Compra no cartão" e situação "Pendente" (ou "Pago", após a baixa da compra); as faturas ("Fatura <cartão>") são criadas/recalculadas automaticamente.
 
 Regra do ciclo: compra até o dia de fechamento (inclusive) entra na fatura do mês; depois, na do mês seguinte. Cada parcela ocupa um ciclo seguinte. Se o dia de vencimento ≤ dia de fechamento, o vencimento cai no mês seguinte ao fechamento. Dias 29–31 são limitados ao último dia do mês.
 
@@ -87,7 +88,7 @@ Perfil → "Tokens de acesso externo" → nome → "Gerar token" → copiar (exi
 1. Totais e resumos ignoram compras no cartão (só as faturas contam) e também pendências cuja forma de pagamento é cartão.
 2. Resumos com `base: "caixa"` (padrão): contas pagas contam `valor_pago` na `data_pagamento`; pendentes contam `valor` no `vencimento`. Com `base: "vencimento"`, tudo pelo vencimento. Uma conta de R$100 paga em R$40 conta 40 realizado + 60 pendente.
 3. Consumo por categoria é visão de consumo: compras no cartão contam pela data da compra com sua categoria; faturas são excluídas (evita contar duas vezes). Modo `realizado` = pago/compras até hoje; `previsto` = pendências futuras.
-4. Conta paga: só `titulo`, `descricao` e `id_categoria` podem ser alterados. Para mudar valor/data/forma, desfaça a baixa primeiro.
+4. Conta paga: só `titulo`, `descricao`, `id_categoria` e `id_contato` podem ser alterados. Para mudar valor/data/forma, desfaça a baixa primeiro.
 5. Categoria em uso não é excluída: é inativada. Categorias inativas não aparecem em novas contas. Despesa aceita categoria `D` ou `A`; receita aceita `R` ou `A`. Nome único por usuário (sem diferenciar maiúsculas).
 6. Conta bancária com baixas ativas não pode ser excluída. Marcar uma conta como principal não desmarca as outras (mantenha apenas uma).
 7. Cartão com compras ativas não pode ser excluído. Alterar fechamento/vencimento recalcula faturas; falha (422) se mudar uma fatura já paga.
@@ -133,8 +134,9 @@ Resposta `{"total":n,"data":[...]}`. Operadores de `filter`: igualdade (`"campo"
 | POST | `/private/contas/buscar` | busca por texto |
 | POST | `/private/contas/criar` | criar (simples, paga, parcelada, recorrente ou compra no cartão) → 200 |
 | PUT | `/private/contas/atualizar/{id}` | editar, dar baixa (`status:"PA"`), desfazer (`status:"PE"`), excluir (`deletado:"S"`) |
+| GET | `/private/contas/{id}/relacionadas` | `{"anteriores":n,"proximas":n,"anteriores_pagas":n,"proximas_pagas":n}`: outras contas da mesma série (parcelas ou recorrência) |
 
-Campos aceitos (outros → 422 "Campo não permitido na conta: X"): `titulo` (1–100), `descricao`, `valor` (>0), `tipo` (`D`/`R`), `status` (`PE`/`PA`), `vencimento`, `id_categoria`, `id_conta_bancaria`, `id_forma_pagamento`, `valor_pago`, `data_pagamento`, `parcelas` (1–120, só criação), `frequencia` (1–120, só criação), `id_cartao_credito`, `data_compra`, `parcelas_cartao`, `deletado`, `chave_idempotencia`.
+Campos aceitos (outros → 422 "Campo não permitido na conta: X"): `titulo` (1–100), `descricao`, `valor` (>0), `tipo` (`D`/`R`), `status` (`PE`/`PA`), `vencimento`, `id_categoria`, `id_contato` (contato do usuário ou `null`), `id_conta_bancaria`, `id_forma_pagamento`, `valor_pago`, `data_pagamento`, `parcelas` (1–120, só criação), `frequencia` (1–120, só criação), `id_cartao_credito`, `data_compra`, `parcelas_cartao`, `deletado`, `chave_idempotencia`.
 
 Exemplos de criação:
 ```json
@@ -152,6 +154,8 @@ Baixa (PUT):
 {"status":"PA","valor_pago":"600.00","data_pagamento":"2026-12-01","id_conta_bancaria":4,"id_forma_pagamento":1}
 ```
 `valor_pago` > 0 e ≤ `valor`; `data_pagamento` não futura; conta bancária obrigatória; forma ≠ cartão. Receita soma no banco; despesa subtrai.
+
+Alterar a série: no PUT, envie também `escopo`: `somente` (padrão), `proximas`, `anteriores` ou `todas` (sempre inclui a própria conta). Só os campos que mudaram em relação à conta do `{id}` são replicados; `vencimento` desloca cada conta pelo mesmo número de meses e adota o novo dia; `data_compra` avança um mês por ocorrência; contas pagas recebem só `titulo`, `descricao`, `id_categoria` e `id_contato`. Para excluir em lote, envie só `{"deletado":"S","escopo":"..."}`: as outras contas já pagas são mantidas. Em lote não são aceitos `status`, dados de baixa nem `deletado` junto com outros campos (422). É tudo ou nada. A resposta inclui `contas_alteradas` e `contas_pagas_preservadas`. Na interface, a pergunta aparece ao salvar a edição ou excluir uma conta com outras na série.
 
 Desfazer baixa: `{"status":"PE"}`. Excluir: `{"deletado":"S"}` (se paga, é estornada antes). Editar fatura: `{"titulo":"...","valor":1250.50,"vencimento":"2027-01-05"}` (diferença vira ajuste persistente).
 
@@ -174,6 +178,16 @@ PUT    /private/cartoes-credito/{id}   (mesmos campos; recalcula faturas)
 DELETE /private/cartoes-credito/{id}   → {"success":true}; 422 se houver compras ativas
 ```
 Dias 1–31; `limite_parcelas` 1–120 (padrão 12).
+
+### Contatos — `/private/contatos`
+
+```
+GET    /private/contatos        → {"data":[{id,nome,email,telefone,tipo_chave_pix,chave_pix}]}
+POST   /private/contatos        {"nome":"Ana","email":"ana@ex.com","telefone":"(92) 99123-4567","tipo_chave_pix":"EMAIL","chave_pix":"ana@ex.com"} → 201
+PUT    /private/contatos/{id}   (parcial; `null` limpa um campo opcional)
+DELETE /private/contatos/{id}   → {"success":true}; as contas associadas ficam com id_contato null
+```
+Só `nome` (1–100) é obrigatório. `tipo_chave_pix`: `CPF`, `CNPJ`, `EMAIL`, `TELEFONE`, `ALEATORIA`; deve vir junto com `chave_pix`, que é validada e salva normalizada (telefone como `+55DDDNUMERO`).
 
 ### Categorias — `/private/categorias`
 

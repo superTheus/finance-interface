@@ -1,6 +1,6 @@
 import type {
   AccessToken, BankAccounts, BankAccountsRequest, Bills, BillsRequest, Categories, CategoriesRequest,
-  CategorySummary, CreditCard, CreditCardInput, FinancialSettings, Notas, PartialBankAccounts, PartialBills, PeriodMonthlyTotal,
+  CategorySummary, Contact, ContactInput, CreditCard, CreditCardInput, FinancialSettings, Notas, PartialBankAccounts, PartialBills, PeriodMonthlyTotal, BillScope, RelatedBills, UpdatedBill,
   PartialCategories, PartialUser, PaymentsForms, PurchaseItem, PurchaseOption,
   PurchasePlanRequest, PurchasePlanResponse, PurchaseProjection, ResumeBills,
   ResumeBillsYearly, User, UserProfile, CreatedAccessToken
@@ -113,6 +113,25 @@ export class Api {
     await this.instance.delete(`/private/cartoes-credito/${id}`);
   }
 
+  async listContacts(): Promise<Contact[]> {
+    const response = await this.instance.get('/private/contatos/');
+    return response.data.data as Contact[];
+  }
+
+  async createContact(data: ContactInput): Promise<Contact> {
+    const response = await this.instance.post('/private/contatos/', data);
+    return response.data as Contact;
+  }
+
+  async updateContact(id: number, data: ContactInput): Promise<Contact> {
+    const response = await this.instance.put(`/private/contatos/${id}`, data);
+    return response.data as Contact;
+  }
+
+  async deleteContact(id: number): Promise<void> {
+    await this.instance.delete(`/private/contatos/${id}`);
+  }
+
   createUser(user: PartialUser): Promise<User> {
     return new Promise<User>(async (resolve, reject) => {
       try {
@@ -153,8 +172,17 @@ export class Api {
     })
   }
 
-  updateBills(id: number, bill: PartialBills): Promise<Bills> {
-    return new Promise<Bills>(async (resolve, reject) => {
+  async relatedBills(id: number): Promise<RelatedBills> {
+    try {
+      const response = await this.instance.get(`/private/contas/${id}/relacionadas`);
+      return response.data as RelatedBills;
+    } catch (error: any) {
+      throw error.response?.data || error;
+    }
+  }
+
+  updateBills(id: number, bill: PartialBills & { escopo?: BillScope }): Promise<UpdatedBill> {
+    return new Promise<UpdatedBill>(async (resolve, reject) => {
       try {
         const response = await this.instance.put(`/private/contas/atualizar/${id}`, bill, { timeout: 30000 });
         resolve(response.data);

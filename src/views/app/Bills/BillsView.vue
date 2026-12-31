@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Api } from '@/services/api';
 import { useUserStore } from '@/stores/user';
-import type { BankAccounts, Bills, BillsRequest, Categories, CreditCard, FilterBill, PartialBills, PaymentsForms, ResumeBills } from '@/types/types';
+import type { BankAccounts, Bills, BillScope, BillsRequest, Categories, Contact, CreditCard, FilterBill, PartialBills, PaymentsForms, ResumeBills } from '@/types/types';
 import { computed, ref, watch } from 'vue';
 import moment from 'moment';
 import { Utils } from '@/services/utils';
@@ -21,7 +21,13 @@ const utils = new Utils();
 const bills = ref<Bills[]>([]);
 const page = ref(0);
 const total = ref(0);
-const rowsPerPage = 5;
+const rowsPerPage = ref(10);
+const rowsPerPageOptions = [5, 10, 20, 50, 100];
+const typeOptions: { label: string; value: FilterBill['type'] }[] = [
+  { label: 'Todas', value: 'TO' },
+  { label: 'Receitas', value: 'R' },
+  { label: 'Despesas', value: 'D' },
+];
 const showFilter = ref(false);
 const showDialogPayment = ref(false);
 const showDialogForm = ref(false);
@@ -30,6 +36,7 @@ const forms = ref<PaymentsForms[]>([]);
 const creditCards = ref<CreditCard[]>([]);
 const bankAccounts = ref<BankAccounts[]>([]);
 const categories = ref<Categories[]>([]);
+const contacts = ref<Contact[]>([]);
 const accountSelected = ref<Bills>();
 const accountToEdit = ref<Bills | null>(null);
 const accountToPay = ref<Bills | null>(null);
@@ -64,6 +71,7 @@ const formAccount = ref<{
   dataCompra: Date;
   bankAccount?: BankAccounts;
   category?: Categories | null;
+  contact?: Contact | null;
   valorPago: number;
   dataPagamento?: Date;
 }>({
@@ -84,6 +92,16 @@ const formAccount = ref<{
   dataCompra: moment().toDate(),
 });
 
+const showDialogScope = ref(false);
+const savingScope = ref<BillScope | null>(null);
+const pendingUpdate = ref<{
+  account: Bills;
+  bill: PartialBills;
+  related: { anteriores: number; proximas: number };
+  /** Editor contents to go back to; absent when deleting. */
+  form?: typeof formAccount.value;
+} | null>(null);
+
 const filter = ref<BillsRequest>({
   filter: {
     id_usuario: user.user?.id || 0,
@@ -93,7 +111,7 @@ const filter = ref<BillsRequest>({
     start_date: moment().startOf('month').format('YYYY-MM-DD'),
     end_date: moment().endOf('month').format('YYYY-MM-DD'),
   },
-  limit: rowsPerPage,
+  limit: rowsPerPage.value,
   offset: 0,
   order: {
     cols: ["vencimento"],
@@ -289,12 +307,14 @@ function loadAllData() {
       }
     }),
     api.findCategories({}),
-    api.listCreditCards()
-  ]).then(([payments, accounts, categoryResponse, cards]) => {
+    api.listCreditCards(),
+    api.listContacts()
+  ]).then(([payments, accounts, categoryResponse, cards, contactList]) => {
     forms.value = payments;
     bankAccounts.value = accounts.data;
     categories.value = categoryResponse.data;
     creditCards.value = cards;
+    contacts.value = contactList;
 
     formPayment.value.formaPagamento = payments[0];
     formPayment.value.bankAccount = accounts.data.find((account) => account.principal === 'S') || accounts.data[0];
@@ -356,6 +376,7 @@ const createBill = () => {
     descricao: formAccount.value.descricao || '',
     status: formAccount.value.status,
     id_categoria: formAccount.value.category?.id,
+    id_contato: formAccount.value.contact?.id ?? null,
     id_forma_pagamento: formAccount.value.formaPagamento?.id ?? null,
   }
 
@@ -457,7 +478,7 @@ const paymentBill = (bill: Bills) => {
   }).finally(() => { saving.value = false; });
 }
 
-const updateBill = () => {
+const updateBill = async () => {
   if (saving.value || !validateAccount()) return;
   saving.value = true;
   const currentAccount = isEditMode.value ? accountToEdit.value : accountToPay.value;
@@ -478,6 +499,8 @@ const updateBill = () => {
     descricao: formAccount.value.descricao || '',
     id_categoria: formAccount.value.category === undefined
       ? currentAccount.id_categoria ?? null : formAccount.value.category?.id ?? null,
+    id_contato: formAccount.value.contact === undefined
+      ? currentAccount.id_contato ?? null : formAccount.value.contact?.id ?? null,
   };
   if (!isPaidEdit.value) {
     bill.tipo = formAccount.value.tipo;
@@ -491,15 +514,78 @@ const updateBill = () => {
     bill.parcelas_cartao = formAccount.value.cardInstallments;
   }
 
-  api.updateBills(currentAccount.id || 0, bill).then(() => {
+  try {
+    const related = currentAccount.token_unico && currentAccount.num_parcela
+      ? await api.relatedBills(currentAccount.id || 0) : { anteriores: 0, proximas: 0 };
+    if (related.anteriores + related.proximas > 0) {
+      // Closing the editor resets its form, so keep what is needed to save or to go back.
+      pendingUpdate.value = { account: currentAccount, bill, related, form: formAccount.value };
+      showDialogForm.value = false;
+      showDialogScope.value = true;
+      return;
+    }
+    await api.updateBills(currentAccount.id || 0, bill);
     showDialogPayment.value = false;
     showDialogForm.value = false;
     loadBills();
     loadResumes();
-  }).catch((error) => {
+  } catch (error) {
     toast.add({ severity: 'error', summary: 'Erro ao atualizar conta', detail: accountError(error), life: 4000 });
-  }).finally(() => { saving.value = false; });
+  } finally {
+    saving.value = false;
+  }
 }
+
+const isScopeDelete = computed(() => pendingUpdate.value?.bill.deletado === 'S');
+const scopeOptions = computed(() => {
+  const { anteriores, proximas } = pendingUpdate.value?.related ?? { anteriores: 0, proximas: 0 };
+  const verb = isScopeDelete.value ? 'Excluir' : 'Alterar';
+  return [
+    { value: 'somente' as const, label: `${verb} somente essa`, others: 0, disabled: false },
+    { value: 'proximas' as const, label: `${verb} essa e as próximas`, others: proximas, disabled: !proximas },
+    { value: 'anteriores' as const, label: `${verb} essa e as anteriores`, others: anteriores, disabled: !anteriores },
+    { value: 'todas' as const, label: `${verb} essa, as próximas e anteriores`, others: anteriores + proximas, disabled: false },
+  ];
+});
+
+const saveWithScope = async (scope: BillScope) => {
+  if (saving.value || !pendingUpdate.value) return;
+  const { account, bill } = pendingUpdate.value;
+  const deleting = isScopeDelete.value;
+  const done = deleting ? 'excluída' : 'alterada';
+  saving.value = true;
+  savingScope.value = scope;
+  try {
+    const result = await api.updateBills(account.id || 0, { ...bill, escopo: scope });
+    const changed = result.contas_alteradas ?? 1;
+    const preserved = result.contas_pagas_preservadas ?? 0;
+    toast.add({
+      severity: 'success',
+      summary: changed === 1 ? `Conta ${done}` : `${changed} contas ${done}s`,
+      detail: !preserved ? undefined : deleting
+        ? `${preserved} já ${preserved === 1 ? 'paga foi mantida' : 'pagas foram mantidas'}.`
+        : `${preserved} já ${preserved === 1 ? 'paga manteve' : 'pagas mantiveram'} valor, vencimento e pagamento.`,
+      life: 4000,
+    });
+    showDialogScope.value = false;
+    loadBills();
+    loadResumes();
+  } catch (error) {
+    toast.add({ severity: 'error', summary: deleting ? 'Erro ao excluir conta' : 'Erro ao atualizar conta', detail: accountError(error), life: 5000 });
+  } finally {
+    saving.value = false;
+    savingScope.value = null;
+  }
+};
+
+const backToEdit = () => {
+  if (saving.value || !pendingUpdate.value?.form) return;
+  isEditMode.value = true;
+  accountToEdit.value = pendingUpdate.value.account;
+  formAccount.value = pendingUpdate.value.form;
+  showDialogScope.value = false;
+  showDialogForm.value = true;
+};
 
 const deleteBill = ({ success, error }: { success?: () => void, error?: () => void }) => {
   api.updateBills(accountSelected.value?.id || 0, {
@@ -685,7 +771,35 @@ const changePage = (event: { first: number }) => {
   loadBills();
 };
 
-const confirmDelete = (bill: Bills) => {
+const changeRowsPerPage = (rows: number) => {
+  rowsPerPage.value = rows;
+  filter.value.limit = rows;
+  changePage({ first: 0 });
+};
+
+const changeType = (type: FilterBill['type']) => applyFilter({ ...filterOptions.value, type });
+
+const confirmDelete = async (bill: Bills) => {
+  if (saving.value) return;
+  if (bill.token_unico && bill.num_parcela) {
+    saving.value = true;
+    try {
+      const related = await api.relatedBills(bill.id || 0);
+      // Paid accounts are never deleted in batch, so they are not offered.
+      const anteriores = related.anteriores - related.anteriores_pagas;
+      const proximas = related.proximas - related.proximas_pagas;
+      if (anteriores + proximas > 0) {
+        pendingUpdate.value = { account: bill, bill: { deletado: 'S' }, related: { anteriores, proximas } };
+        showDialogScope.value = true;
+        return;
+      }
+    } catch (error) {
+      toast.add({ severity: 'error', summary: 'Erro ao excluir conta', detail: accountError(error), life: 4000 });
+      return;
+    } finally {
+      saving.value = false;
+    }
+  }
   accountSelected.value = bill;
   confirm.require({
     message: 'Realmente deseja deletar a conta ?',
@@ -824,6 +938,7 @@ watch(bills, () => {
           formAccount.value.vencimento = moment(bill.vencimento as string).toDate();
           formAccount.value.descricao = bill.descricao || '';
           formAccount.value.category = categories.value.find((category) => category.id === bill.id_categoria);
+          formAccount.value.contact = contacts.value.find((contact) => contact.id === bill.id_contato);
           formAccount.value.formaPagamento = forms.value.find((payment) => payment.id === bill.id_forma_pagamento);
           formAccount.value.creditCard = creditCards.value.find((card) => card.id === bill.id_cartao_credito);
           formAccount.value.cardInstallments = bill.parcelas_cartao || 1;
@@ -928,8 +1043,17 @@ loadAllData();
         class="card-resume card-resume_green" />
     </div>
 
-    <div v-if="!loadingBills" class="resume">
-      <h3>{{ total }} {{ total === 1 ? 'conta encontrada' : 'contas encontradas' }}</h3>
+    <div class="resume">
+      <h3 aria-live="polite">{{ loadingBills ? '' : `${total} ${total === 1 ? 'conta encontrada' : 'contas encontradas'}` }}</h3>
+      <div class="list-controls">
+        <SelectButton :modelValue="filterOptions.type" :options="typeOptions" optionLabel="label" optionValue="value"
+          :allowEmpty="false" size="small" aria-label="Tipo de conta" @update:modelValue="changeType" />
+        <div class="rows-control">
+          <label for="contas-por-pagina">Por página</label>
+          <Select inputId="contas-por-pagina" :modelValue="rowsPerPage" :options="rowsPerPageOptions"
+            size="small" @update:modelValue="changeRowsPerPage" />
+        </div>
+      </div>
     </div>
 
     <template v-if="loadingBills"><!-- carregamento exibido pelo loader global --></template>
@@ -963,13 +1087,15 @@ loadAllData();
             <Tag v-else value="Sem categoria" severity="secondary" />
           </template>
         </Column>
+        <Column field="id_contato" header="Contato">
+          <template #body="slotProps">
+            {{ contacts.find(contact => contact.id === slotProps.data.id_contato)?.nome ?? '—' }}
+          </template>
+        </Column>
         <Column field="status" header="Situação">
           <template #body="slotProps">
-            <Badge :value="slotProps.data.origem_cartao === 'compra'
-              ? slotProps.data.status === 'PA' ? 'Baixa no cartão' : 'Na fatura'
-              : slotProps.data.status === 'PA' ? slotProps.data.id_conta_resultante ? 'Baixa parcial' : 'Pago' : 'Pendente'"
-              :severity="slotProps.data.status === 'PA' ? 'success' : slotProps.data.origem_cartao === 'compra' ? 'info' : 'danger'">
-            </Badge>
+            <Badge :value="slotProps.data.status === 'PA' ? 'Pago' : 'Pendente'"
+              :severity="slotProps.data.status === 'PA' ? 'success' : 'danger'" />
           </template>
         </Column>
         <Column field="vencimento" header="Vencimento">
@@ -1081,6 +1207,13 @@ loadAllData();
                   optionLabel="nome" filter filterPlaceholder="Buscar categoria" showClear class="w-full"
                   emptyFilterMessage="Nenhuma categoria encontrada" />
                 <label for="categoria-conta">Categoria (opcional)</label>
+              </FloatLabel>
+
+              <FloatLabel variant="on" class="mt-4 w-full full">
+                <Select inputId="contato-conta" v-model="formAccount.contact" :options="contacts"
+                  optionLabel="nome" filter filterPlaceholder="Buscar contato" showClear class="w-full"
+                  emptyMessage="Nenhum contato cadastrado" emptyFilterMessage="Nenhum contato encontrado" />
+                <label for="contato-conta">Contato (opcional)</label>
               </FloatLabel>
 
               <FloatLabel class="mt-4 w-full full">
@@ -1252,6 +1385,13 @@ loadAllData();
             <label for="categoria-conta-edicao">Categoria (opcional)</label>
           </FloatLabel>
 
+          <FloatLabel variant="on" class="mt-4 w-full full">
+            <Select inputId="contato-conta-edicao" v-model="formAccount.contact" :options="contacts"
+              optionLabel="nome" filter filterPlaceholder="Buscar contato" showClear class="w-full"
+              emptyMessage="Nenhum contato cadastrado" emptyFilterMessage="Nenhum contato encontrado" />
+            <label for="contato-conta-edicao">Contato (opcional)</label>
+          </FloatLabel>
+
           <FloatLabel class="mt-4 w-full full">
             <InputText id="titulo" v-model="formAccount.titulo" class="w-full" :maxlength="100" required />
             <label for="titulo">Título</label>
@@ -1305,6 +1445,22 @@ loadAllData();
       </div>
     </form>
   </Dialog>
+
+  <Dialog v-model:visible="showDialogScope" :header="isScopeDelete ? 'Quais contas excluir?' : 'Quais contas alterar?'" modal class="scope-dialog"
+    style="--app-dialog-width: min(32rem, calc(100vw - 1rem)); --app-dialog-height: auto" :closable="!saving" :closeOnEscape="!saving">
+    <p class="scope-text">“{{ pendingUpdate?.account.titulo }}” faz parte de uma série de contas. {{ isScopeDelete ? 'Escolha quais deseja excluir.' : 'Só o que você mudou será aplicado às outras.' }}</p>
+    <div class="scope-options">
+      <Button v-for="option in scopeOptions" :key="option.value" :disabled="saving || option.disabled"
+        :loading="savingScope === option.value" :severity="isScopeDelete ? 'danger' : 'secondary'" outlined :class="['scope-option', { 'scope-option_danger': isScopeDelete }]"
+        :label="option.others ? `${option.label} (${option.others + 1} contas)` : option.label" @click="saveWithScope(option.value)" />
+    </div>
+    <small v-if="isScopeDelete" class="scope-text">As outras contas já pagas são mantidas.{{ pendingUpdate?.account.status === 'PA' ? ' Esta já está paga: o pagamento dela será desfeito.' : '' }}</small>
+    <small v-else class="scope-text">Um novo vencimento mantém cada conta no seu mês. Contas já pagas recebem apenas título, descrição, categoria e contato.</small>
+    <template #footer>
+      <Button v-if="isScopeDelete" label="Cancelar" severity="secondary" text :disabled="saving" @click="showDialogScope = false" />
+      <Button v-else label="Voltar à edição" icon="pi pi-arrow-left" severity="secondary" text :disabled="saving" @click="backToEdit" />
+    </template>
+  </Dialog>
 </template>
 
 <style scoped lang="scss">
@@ -1340,10 +1496,53 @@ loadAllData();
   padding: 0.65rem 0.75rem;
 }
 
+.resume,
+.list-controls,
+.rows-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.resume {
+  justify-content: space-between;
+}
+
+.list-controls {
+  gap: 0.6rem 1rem;
+}
+
+.rows-control label {
+  color: var(--app-text-muted);
+  font-size: 0.85rem;
+}
+
 .resume h3 {
   color: var(--app-text-muted);
   font-size: 0.95rem;
   font-weight: 700;
+}
+
+.scope-options {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+.scope-option {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+// The theme forces one color on every outlined button.
+.scope-option_danger {
+  border-color: var(--orbit-pink) !important;
+  color: var(--orbit-pink) !important;
+}
+
+.scope-text {
+  color: var(--app-text-muted);
 }
 
 .empty-state {
