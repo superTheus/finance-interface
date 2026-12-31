@@ -459,3 +459,22 @@ describe('changing a series of accounts', () => {
     expect(dialogs().scope.props('visible')).toBe(false);
   });
 });
+
+describe('contact filter', () => {
+  it('filters the list by contact, keeps the chosen type and clears through the chip', async () => {
+    await mountBills();
+    const filters = wrapper.findComponent({ name: 'ModalFilters' });
+    expect(filters.props('contacts')).toHaveLength(2);
+
+    await wrapper.findComponent(SelectButton).findAll('button').find((button) => button.text() === 'Despesas')!.trigger('click');
+    await flushPromises();
+    filters.vm.$emit('apply-filters', { ...filters.props('filterSelected'), contactIds: [5] });
+    await flushPromises();
+    expect(mocks.findBills.mock.lastCall![0]).toMatchObject({ filter: { id_contato: { IN: [5] }, tipo: 'D' }, offset: 0 });
+
+    const chip = wrapper.findAllComponents({ name: 'Chip' }).find((item) => item.text().includes('Ana'))!;
+    await chip.find('.pi-minus-circle').trigger('click');
+    await flushPromises();
+    expect(mocks.findBills.mock.lastCall![0].filter).not.toHaveProperty('id_contato');
+  });
+});

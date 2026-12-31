@@ -133,6 +133,7 @@ const filterOptions = ref<FilterBill>({
   type: 'TO',
   search: '',
   categoryIds: [],
+  contactIds: [],
   datePeriod: [moment().startOf('month').toDate(), moment().toDate()]
 });
 
@@ -707,6 +708,27 @@ const applyFilter = (filterSelected: FilterBill) => {
     delete currentFilters.filter?.id_categoria;
   }
 
+  const contactIds = [...new Set(filterSelected.contactIds)];
+  if (contactIds.length) {
+    contactIds.forEach((contactId) => {
+      const contact = contacts.value.find((item) => item.id === contactId);
+      ChipsFilter.value.push({
+        label: contact?.nome || `Contato ${contactId}`,
+        data: filterSelected,
+        remove: () => applyFilter({
+          ...filterSelected,
+          contactIds: contactIds.filter((id) => id !== contactId),
+        }),
+      });
+    });
+    currentFilters.filter = {
+      ...currentFilters.filter,
+      id_contato: { IN: contactIds },
+    };
+  } else {
+    delete currentFilters.filter?.id_contato;
+  }
+
   if (filterSelected.statusFilter !== 'TO') {
     addChip(filterSelected.statusFilter === 'PA' ? 'Pagos' : 'Pendentes', filterSelected, 'statusFilter', 'TO');
     currentFilters.filter = {
@@ -1026,7 +1048,7 @@ loadAllData();
 
     <div class="resume-scope">
       <strong>Totais por vencimento do período</strong>
-      <small>Receitas e despesas pelo vencimento, incluindo contas já pagas. Compras no cartão entram somente pelas faturas. Os filtros de busca, categoria, tipo e situação afetam somente a lista.</small>
+      <small>Receitas e despesas pelo vencimento, incluindo contas já pagas. Compras no cartão entram somente pelas faturas. Os filtros de busca, categoria, contato, tipo e situação afetam somente a lista.</small>
     </div>
     <Message v-if="resumeError" severity="error" :closable="false">{{ resumeError }} <Button label="Tentar novamente" size="small" text @click="loadResumes" /></Message>
     <template v-else-if="loadingResumes"><!-- carregamento exibido pelo loader global --></template>
@@ -1119,7 +1141,7 @@ loadAllData();
       :totalRecords="total" @page="changePage" />
   </section>
 
-  <ModalFilters :showFilter="showFilter" :filter-selected="filterOptions" :categories="categories" @close="close" @apply-filters="applyFilter">
+  <ModalFilters :showFilter="showFilter" :filter-selected="filterOptions" :categories="categories" :contacts="contacts" @close="close" @apply-filters="applyFilter">
   </ModalFilters>
 
   <Dialog v-model:visible="showDialogPayment" modal header="Pagar Conta" class="finance-dialog payment-dialog">

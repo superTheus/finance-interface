@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, type PropType } from 'vue';
-import type { Categories, FilterBill } from '@/types/types';
+import type { Categories, Contact, FilterBill } from '@/types/types';
 import { mounths } from '@/constants/constants';
 
 const filtersOptions = ref<{ options: FilterBill['period'][]; mounths: typeof mounths }>({
@@ -19,6 +19,10 @@ const props = defineProps({
     type: Array as PropType<Categories[]>,
     default: () => [],
   },
+  contacts: {
+    type: Array as PropType<Contact[]>,
+    default: () => [],
+  },
 });
 
 const emit = defineEmits<{
@@ -33,6 +37,7 @@ function cloneFilters(filters?: FilterBill): FilterBill | null {
     ...filters,
     search: filters.search ?? '',
     categoryIds: [...(filters.categoryIds ?? [])],
+    contactIds: [...(filters.contactIds ?? [])],
     period: { ...filters.period },
     month: { ...filters.month },
     datePeriod: filters.datePeriod.map((date) => new Date(date)),
@@ -112,6 +117,24 @@ const applyFilters = () => {
     <Divider />
 
     <div v-if="draftFilters" class="filter-section">
+      <h4>Contato</h4>
+      <MultiSelect
+        v-model="draftFilters.contactIds"
+        :options="contacts"
+        optionLabel="nome"
+        optionValue="id"
+        filter
+        display="chip"
+        class="w-full mt-2"
+        placeholder="Todos os contatos"
+        empty-message="Nenhum contato cadastrado"
+        empty-filter-message="Nenhum contato encontrado"
+      />
+    </div>
+
+    <Divider />
+
+    <div v-if="draftFilters" class="filter-section">
       <h4>Período</h4>
       <div class="filter-options">
         <div v-for="option in filtersOptions.options" :key="option.value" class="flex items-center gap-2">
@@ -172,27 +195,6 @@ const applyFilters = () => {
         <div class="flex items-center gap-2">
           <RadioButton v-model="draftFilters.statusFilter" input-id="pagos" name="status" value="PA" />
           <label for="pagos">Pagos</label>
-        </div>
-      </div>
-    </div>
-
-    <Divider />
-
-    <div class="filter-section">
-      <h4>Tipo</h4>
-
-      <div v-if="draftFilters" class="filter-options">
-        <div class="flex items-center gap-2">
-          <RadioButton v-model="draftFilters.type" input-id="all-type" name="type" value="TO" />
-          <label for="all-type">Todos</label>
-        </div>
-        <div class="flex items-center gap-2">
-          <RadioButton v-model="draftFilters.type" input-id="despesa" name="type" value="D" />
-          <label for="despesa">Despesas</label>
-        </div>
-        <div class="flex items-center gap-2">
-          <RadioButton v-model="draftFilters.type" input-id="receita" name="type" value="R" />
-          <label for="receita">Receitas</label>
         </div>
       </div>
     </div>

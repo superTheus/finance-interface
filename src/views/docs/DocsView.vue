@@ -376,7 +376,7 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
           <DocCallout type="warn">Parcelamento e recorrência não podem ser alterados depois. Se errar, exclua as ocorrências e crie de novo.</DocCallout>
 
           <h3>Filtrar</h3>
-          <p>Acima da lista, alterne entre <strong>Todas</strong>, <strong>Receitas</strong> e <strong>Despesas</strong>. O botão <strong>Filtrar</strong> abre: busca por título/descrição, categorias, período (mês atual, próximo mês, por mês ou por datas — sempre pelo vencimento), status e tipo. Os filtros ativos viram etiquetas que você remove com um clique. Busca, categoria, tipo e status afetam só a lista; os totais seguem o período.</p>
+          <p>Acima da lista, alterne entre <strong>Todas</strong>, <strong>Receitas</strong> e <strong>Despesas</strong>. O botão <strong>Filtrar</strong> abre: busca por título/descrição, categorias, contatos, período (mês atual, próximo mês, por mês ou por datas — sempre pelo vencimento) e status. Os filtros ativos viram etiquetas que você remove com um clique. Busca, categoria, contato, tipo e status afetam só a lista; os totais seguem o período.</p>
 
           <h3>Ações de cada conta (menu “Opções”)</h3>
           <div class="docs-table-wrap">

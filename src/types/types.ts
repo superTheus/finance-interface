@@ -111,8 +111,9 @@ export type UpdatedBill = Bills & {
   contas_pagas_preservadas?: number,
 };
 
-export type BillsFilter = Omit<PartialBills, 'id_categoria'> & {
+export type BillsFilter = Omit<PartialBills, 'id_categoria' | 'id_contato'> & {
   id_categoria?: number | null | { IN: number[] },
+  id_contato?: number | null | { IN: number[] },
 };
 
 export interface BillsRequest extends request {
@@ -231,6 +232,7 @@ export type FilterBill = {
   type: 'TO' | 'D' | 'R',
   search: string,
   categoryIds: number[],
+  contactIds: number[],
   datePeriod: Date[]
 }
 
