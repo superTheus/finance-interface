@@ -232,6 +232,31 @@ describe('financial account reliability', () => {
     }));
   });
 
+  it('creates a recurring purchase on the credit card', async () => {
+    const dialog = await openCreate();
+    await fillAccount(dialog);
+    const select = (inputId: string) => dialog.findAllComponents(Select).find((item) => item.props('inputId') === inputId)!;
+    select('forma-pagamento-conta').vm.$emit('update:modelValue', { id: 2, descricao: 'CARTÃO DE CRÉDITO' });
+    await flushPromises();
+    select('cartao-conta').vm.$emit('update:modelValue', { id: 3, nome: 'Principal', limite_parcelas: 12 });
+    select('repetir-cartao-conta').vm.$emit('update:modelValue', 'S');
+    await flushPromises();
+    const months = () => dialog.findAllComponents(InputNumber).find((input) => input.props('inputId') === 'meses-cartao-conta')!;
+    months().vm.$emit('update:modelValue', 1);
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.createBills).not.toHaveBeenCalled();
+    months().vm.$emit('update:modelValue', 6);
+    await flushPromises();
+    expect(dialog.find('button[type="submit"]').text()).toBe('Criar compras no cartão');
+    await dialog.find('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.createBills).toHaveBeenCalledWith(expect.objectContaining({
+      id_forma_pagamento: 2, id_cartao_credito: 3, parcelas_cartao: 1, frequencia: 6, status: 'PE', valor: 100,
+    }));
+    expect(mocks.createBills.mock.calls[0][0]).not.toHaveProperty('parcelas');
+  });
+
   it('reuses the idempotency key after an ambiguous creation failure', async () => {
     mocks.createBills.mockRejectedValueOnce({ message: 'Resposta perdida' });
     const dialog = await openCreate();

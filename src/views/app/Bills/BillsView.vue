@@ -352,11 +352,14 @@ function validateAccount(): boolean {
 
 const createBill = () => {
   if (saving.value || !validateAccount()) return;
-  const isSeries = !isCreditPayment.value && (formAccount.value.contaParcelada === 'S' || formAccount.value.contaFrequente === 'S');
-  const quantity = formAccount.value.contaParcelada === 'S' ? formAccount.value.total_parcelas : formAccount.value.frequencia;
+  // The card splits a purchase by itself, so there only the recurrence applies.
+  const isInstallment = !isCreditPayment.value && formAccount.value.contaParcelada === 'S';
+  const isRecurring = formAccount.value.contaFrequente === 'S';
+  const isSeries = isInstallment || isRecurring;
+  const quantity = isInstallment ? formAccount.value.total_parcelas : formAccount.value.frequencia;
   if (isSeries && (!Number.isInteger(quantity) || Number(quantity) < 2 || Number(quantity) > 120
-    || formAccount.value.contaParcelada === 'S' && formAccount.value.contaFrequente === 'S'
-    || formAccount.value.contaParcelada === 'S' && Number(quantity) > Math.round(formAccount.value.valor * 100))) {
+    || isInstallment && isRecurring
+    || isInstallment && Number(quantity) > Math.round(formAccount.value.valor * 100))) {
     toast.add({ severity: 'warn', summary: 'Quantidade inválida', detail: 'Informe de 2 a 120 ocorrências e ao menos R$ 0,01 por parcela.', life: 4000 });
     return;
   }
@@ -386,12 +389,12 @@ const createBill = () => {
     bill.data_compra = moment(formAccount.value.dataCompra).format('YYYY-MM-DD');
     bill.parcelas_cartao = formAccount.value.cardInstallments;
     bill.status = 'PE';
-  } else if (formAccount.value.contaParcelada === 'S') {
+  } else if (isInstallment) {
     bill.parcelas = formAccount.value.total_parcelas;
     bill.status = 'PE';
   }
 
-  if (!isCreditPayment.value && formAccount.value.contaFrequente === 'S') {
+  if (isRecurring) {
     bill.frequencia = formAccount.value.frequencia;
     bill.status = 'PE';
   }
@@ -1277,6 +1280,18 @@ loadAllData();
                   <DatePicker inputId="data-compra-conta" v-model="formAccount.dataCompra" date-format="dd/mm/yy" class="w-full" showIcon fluid />
                   <small>A compra será distribuída nas faturas. O vencimento acima não define a primeira parcela.</small>
                 </div>
+                <div>
+                  <label class="label" for="repetir-cartao-conta">Repetir todo mês?</label>
+                  <Select inputId="repetir-cartao-conta" v-model="formAccount.contaFrequente" :options="[
+                    { name: 'Sim', value: 'S' },
+                    { name: 'Não', value: 'N' },
+                  ]" optionLabel="name" optionValue="value" class="w-full" />
+                </div>
+                <div v-if="formAccount.contaFrequente === 'S'">
+                  <label class="label" for="meses-cartao-conta">Quantidade de meses *</label>
+                  <InputNumber inputId="meses-cartao-conta" v-model="formAccount.frequencia" :min="2" :max="120" fluid />
+                </div>
+                <small v-if="formAccount.contaFrequente === 'S'" class="full">Cria uma compra por mês com o valor cheio, cada uma na fatura do seu mês.</small>
               </template>
 
               <FloatLabel class="mt-4 w-full full">
@@ -1286,7 +1301,7 @@ loadAllData();
 
             </div>
             <div class="flex pt-6 justify-end w-full">
-              <Button v-if="isCreditPayment" type="submit" label="Criar compra no cartão" icon="pi pi-check" :loading="saving" :disabled="saving" />
+              <Button v-if="isCreditPayment" :label="formAccount.contaFrequente === 'S' ? 'Criar compras no cartão' : 'Criar compra no cartão'" type="submit" icon="pi pi-check" :loading="saving" :disabled="saving" />
               <Button v-else label="Continuar" icon="pi pi-arrow-right" iconPos="right" @click="activateCallback('2')" />
             </div>
           </StepPanel>

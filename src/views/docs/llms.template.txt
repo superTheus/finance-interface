@@ -59,7 +59,7 @@ Contas → "Nova conta" → Passo 1 "Dados iniciais": Tipo "Despesa", Categoria 
 No passo 2: "Conta Parcelada ?" Sim + "Total de Parcelas" (2–120) divide o valor; ou "Conta Frequente ?" Sim + "Quantidade de meses" (2–120) repete o valor. Séries nascem sempre pendentes. Não é possível alterar parcelamento/recorrência depois.
 
 ### Compra no cartão de crédito
-Pré-requisito: cartão cadastrado. Contas → "Nova conta" → Tipo Despesa → Forma de pagamento "CARTÃO DE CRÉDITO" → escolher "Cartão de crédito", "Parcelas na fatura" (1 até o limite do cartão) e "Data da compra" → "Criar compra no cartão". A compra aparece com selo "Compra no cartão" e situação "Pendente" (ou "Pago", após a baixa da compra); as faturas ("Fatura <cartão>") são criadas/recalculadas automaticamente.
+Pré-requisito: cartão cadastrado. Contas → "Nova conta" → Tipo Despesa → Forma de pagamento "CARTÃO DE CRÉDITO" → escolher "Cartão de crédito", "Parcelas na fatura" (1 até o limite do cartão) e "Data da compra" → "Criar compra no cartão". Para assinaturas, "Repetir todo mês?" Sim + "Quantidade de meses" (2–120) cria uma compra por mês, cada uma na fatura do seu mês. A compra aparece com selo "Compra no cartão" e situação "Pendente" (ou "Pago", após a baixa da compra); as faturas ("Fatura <cartão>") são criadas/recalculadas automaticamente.
 
 Regra do ciclo: compra até o dia de fechamento (inclusive) entra na fatura do mês; depois, na do mês seguinte. Cada parcela ocupa um ciclo seguinte. Se o dia de vencimento ≤ dia de fechamento, o vencimento cai no mês seguinte ao fechamento. Dias 29–31 são limitados ao último dia do mês.
 
@@ -144,10 +144,11 @@ Exemplos de criação:
 {"titulo":"Notebook","valor":"3000.00","tipo":"D","vencimento":"2026-12-05","parcelas":10}
 {"titulo":"Salário","valor":"7500.00","tipo":"R","vencimento":"2026-12-05","status":"PA","valor_pago":"7500.00","data_pagamento":"2026-12-01","id_conta_bancaria":4,"id_forma_pagamento":1}
 {"titulo":"Geladeira","valor":"4200.00","tipo":"D","vencimento":"2026-12-01","id_forma_pagamento":3,"id_cartao_credito":2,"data_compra":"2026-12-01","parcelas_cartao":6}
+{"titulo":"Streaming","valor":"39.90","tipo":"D","vencimento":"2026-12-05","id_forma_pagamento":3,"id_cartao_credito":2,"data_compra":"2026-12-05","parcelas_cartao":1,"frequencia":12}
 ```
 Respostas: registro criado; séries incluem `contas_geradas`; baixa parcial inclui `conta_resultante`.
 
-Regras: séries só pendentes ("Parcelas e recorrências devem ser criadas pendentes."); `parcelas` e `frequencia` são exclusivos; compra no cartão só para `tipo D`, não aceita `parcelas`/`frequencia` e não nasce paga. Idempotência: mesma chave + mesmos dados devolve o resultado original; mesma chave + dados diferentes → 409.
+Regras: séries só pendentes ("Parcelas e recorrências devem ser criadas pendentes."); `parcelas` e `frequencia` são exclusivos; compra no cartão só para `tipo D`, não aceita `parcelas` (use `parcelas_cartao`) e não nasce paga; com `frequencia: N` cria N compras de valor cheio, com `data_compra` e `vencimento` avançando um mês por ocorrência. Idempotência: mesma chave + mesmos dados devolve o resultado original; mesma chave + dados diferentes → 409.
 
 Baixa (PUT):
 ```json

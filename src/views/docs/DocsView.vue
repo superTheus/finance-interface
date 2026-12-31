@@ -413,7 +413,7 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
           <h2><i class="pi pi-credit-card" aria-hidden="true"></i> Cartões de crédito e faturas</h2>
           <p>Cadastre o cartão com <strong>dia de fechamento</strong>, <strong>dia de vencimento</strong> (1 a 31) e <strong>parcelamento máximo</strong> (1 a 120, padrão 12).</p>
           <h3>Lançar uma compra</h3>
-          <p>Em <em>Contas → Nova conta</em>, escolha Despesa e a forma <strong>CARTÃO DE CRÉDITO</strong>. Selecione o cartão, as parcelas e a data da compra e clique em <strong>Criar compra no cartão</strong>. Também dá para mandar uma despesa existente para o cartão escolhendo o cartão no <em>Dar baixa</em>.</p>
+          <p>Em <em>Contas → Nova conta</em>, escolha Despesa e a forma <strong>CARTÃO DE CRÉDITO</strong>. Selecione o cartão, as parcelas e a data da compra e clique em <strong>Criar compra no cartão</strong>. Para assinaturas, responda <em>Repetir todo mês?</em> com Sim e informe os meses: cada mês vira uma compra na sua fatura. Também dá para mandar uma despesa existente para o cartão escolhendo o cartão no <em>Dar baixa</em>.</p>
           <h3>Como a fatura é calculada</h3>
           <ul class="docs-list">
             <li>Compras <strong>até o dia de fechamento</strong> (inclusive) entram na fatura daquele mês; depois disso, na do mês seguinte.</li>
