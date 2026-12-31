@@ -64,7 +64,7 @@ Pré-requisito: cartão cadastrado. Contas → "Nova conta" → Tipo Despesa →
 Regra do ciclo: compra até o dia de fechamento (inclusive) entra na fatura do mês; depois, na do mês seguinte. Cada parcela ocupa um ciclo seguinte. Se o dia de vencimento ≤ dia de fechamento, o vencimento cai no mês seguinte ao fechamento. Dias 29–31 são limitados ao último dia do mês.
 
 ### Pagar (dar baixa), inclusive parcialmente
-Contas → menu "Opções" da conta → "Dar baixa" → Valor Pago (até o valor em aberto) → Forma de pagamento (não pode ser cartão para receitas e faturas) → Conta Bancária (padrão: principal) → Data do pagamento (não pode ser futura) → "Pagar". Se o valor for menor, o restante fica pendente com o vencimento original. Para corrigir, use "Desfazer baixa".
+Contas → menu "Opções" da conta → "Dar baixa" → Valor Pago (até o valor em aberto) → Forma de pagamento (não pode ser cartão para receitas e faturas) → Conta Bancária (padrão: principal) → Data do pagamento (pode ser futura; o saldo do banco muda na hora da baixa) → "Pagar". Se o valor for menor, o restante fica pendente com o vencimento original. Para corrigir, use "Desfazer baixa".
 
 Escolher "CARTÃO DE CRÉDITO" no "Dar baixa" de uma despesa comum transforma-a em compra no cartão ("Registrar no cartão").
 
@@ -154,7 +154,7 @@ Baixa (PUT):
 ```json
 {"status":"PA","valor_pago":"600.00","data_pagamento":"2026-12-01","id_conta_bancaria":4,"id_forma_pagamento":1}
 ```
-`valor_pago` > 0 e ≤ `valor`; `data_pagamento` não futura; conta bancária obrigatória; forma ≠ cartão. Receita soma no banco; despesa subtrai.
+`valor_pago` > 0 e ≤ `valor`; `data_pagamento` válida (pode ser futura; o saldo muda na hora da baixa); conta bancária obrigatória; forma ≠ cartão. Receita soma no banco; despesa subtrai.
 
 Alterar a série: no PUT, envie também `escopo`: `somente` (padrão), `proximas`, `anteriores` ou `todas` (sempre inclui a própria conta). Só os campos que mudaram em relação à conta do `{id}` são replicados; `vencimento` desloca cada conta pelo mesmo número de meses e adota o novo dia; `data_compra` avança um mês por ocorrência; contas pagas recebem só `titulo`, `descricao`, `id_categoria` e `id_contato`. Para excluir em lote, envie só `{"deletado":"S","escopo":"..."}`: as outras contas já pagas são mantidas. Em lote não são aceitos `status`, dados de baixa nem `deletado` junto com outros campos (422). É tudo ou nada. A resposta inclui `contas_alteradas` e `contas_pagas_preservadas`. Na interface, a pergunta aparece ao salvar a edição ou excluir uma conta com outras na série.
 

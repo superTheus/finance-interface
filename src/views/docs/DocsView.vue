@@ -383,7 +383,7 @@ const errorExample = `HTTP/1.1 422 Unprocessable Entity
             <table class="docs-table">
               <thead><tr><th>Ação</th><th>Quando usar</th></tr></thead>
               <tbody>
-                <tr><td><strong>Dar baixa</strong></td><td>Pagou ou recebeu. Informe valor (até o valor em aberto), forma de pagamento, conta bancária e data (não pode ser futura).</td></tr>
+                <tr><td><strong>Dar baixa</strong></td><td>Pagou ou recebeu. Informe valor (até o valor em aberto), forma de pagamento, conta bancária e data (pode ser futura; o saldo do banco muda na hora da baixa).</td></tr>
                 <tr><td><strong>Desfazer baixa</strong></td><td>Lançou o pagamento errado. O saldo do banco é devolvido.</td></tr>
                 <tr><td><strong>Editar</strong></td><td>Corrigir dados. Em conta paga, só título, descrição, categoria e contato — para o resto, desfaça a baixa antes.</td></tr>
                 <tr><td><strong>Excluir</strong></td><td>Remove a conta (se estiver paga, o pagamento é desfeito antes). Faturas não podem ser excluídas.</td></tr>

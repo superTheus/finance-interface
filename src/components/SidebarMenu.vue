@@ -23,7 +23,7 @@ const isActive = (path: string) => route.path === `/app/${path}`;
 
 <template>
   <nav class="sidebar-menu orbit-panel" aria-label="Navegacao principal">
-    <div>
+    <div class="sidebar-main">
       <div class="brand">
         <img :src="brandLogo" alt="Orbitus" />
       </div>
@@ -78,9 +78,19 @@ const isActive = (path: string) => route.path === `/app/${path}`;
   height: 100%;
   min-height: 0;
   padding: 0.75rem;
+  overflow-y: auto;
+}
+
+// Em telas baixas só a lista rola: a logo e o rodapé (perfil e Sair) ficam visíveis.
+.sidebar-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 9rem;
 }
 
 .brand {
+  flex: 0 0 auto;
   margin-bottom: 0.75rem;
 }
 
@@ -93,7 +103,14 @@ const isActive = (path: string) => route.path === `/app/${path}`;
 
 .menu-list {
   display: grid;
+  flex: 0 1 auto;
+  align-content: start;
+  min-height: 0;
   gap: 0.2rem;
+  margin: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(108, 92, 231, 0.55) transparent;
   padding: 0;
   list-style: none;
 }
@@ -146,6 +163,7 @@ const isActive = (path: string) => route.path === `/app/${path}`;
 
 .sidebar-footer {
   display: grid;
+  flex: 0 0 auto;
   gap: 0.45rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--app-border);
@@ -183,5 +201,21 @@ const isActive = (path: string) => route.path === `/app/${path}`;
 
 .logout .menu-icon {
   color: var(--orbit-pink);
+}
+
+@media (max-height: 720px) {
+  .sidebar-menu { padding: 0.5rem 0.75rem; }
+  .brand { margin-bottom: 0.35rem; }
+  .brand img { height: 3rem; }
+  .menu-list { gap: 0.1rem; }
+  .menu-item { min-height: 2.15rem; padding-block: 0.15rem; }
+  .sidebar-footer { gap: 0.15rem; padding-top: 0.35rem; }
+  .user-card { padding-block: 0.25rem; }
+  .user-info strong,
+  .user-info small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 </style>
